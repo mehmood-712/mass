@@ -1,8 +1,43 @@
-
 -- =====================================================
 -- MASS Migration 005
 -- Business Functions
 -- =====================================================
+
+
+-- =====================================================
+-- 0. Add OTP Failed Attempts
+-- =====================================================
+
+ALTER TABLE public.student_auth_otps
+ADD COLUMN IF NOT EXISTS failed_attempts SMALLINT
+NOT NULL DEFAULT 0;
+
+-- Ensure existing rows have valid values.
+UPDATE public.student_auth_otps
+SET failed_attempts = 0
+WHERE failed_attempts IS NULL;
+
+ALTER TABLE public.student_auth_otps
+ALTER COLUMN failed_attempts SET DEFAULT 0;
+
+ALTER TABLE public.student_auth_otps
+ALTER COLUMN failed_attempts SET NOT NULL;
+
+-- Add the constraint only if it does not already exist.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_constraint
+        WHERE conname = 'student_auth_otps_failed_attempts_check'
+          AND conrelid = 'public.student_auth_otps'::REGCLASS
+    ) THEN
+        ALTER TABLE public.student_auth_otps
+        ADD CONSTRAINT student_auth_otps_failed_attempts_check
+        CHECK (failed_attempts BETWEEN 0 AND 5);
+    END IF;
+END;
+$$;
 
 
 -- =====================================================
@@ -514,22 +549,28 @@ DECLARE
     v_otp_id UUID;
     v_otp_hash TEXT;
     v_user_id UUID;
+    v_failed_attempts SMALLINT;
 BEGIN
-    -- Validate input.
+    -- Validate Student ID and OTP safely.
     IF _permanent_student_id IS NULL
+       OR pg_catalog.btrim(_permanent_student_id) = ''
+       OR _otp IS NULL
        OR _otp !~ '^[0-9]{4}$'
     THEN
         RAISE EXCEPTION 'Invalid activation details';
     END IF;
 
     -- Find and lock the latest valid activation OTP.
+    -- OTPs with 5 failed attempts are not eligible.
     SELECT
         o.id,
         o.otp_hash,
+        o.failed_attempts,
         s.user_id
     INTO
         v_otp_id,
         v_otp_hash,
+        v_failed_attempts,
         v_user_id
     FROM public.student_auth_otps AS o
     JOIN public.students AS s
@@ -540,6 +581,7 @@ BEGIN
       AND o.otp_type = 'activation'
       AND o.used_at IS NULL
       AND o.expires_at > pg_catalog.now()
+      AND o.failed_attempts < 5
     ORDER BY o.created_at DESC
     LIMIT 1
     FOR UPDATE OF o;
@@ -549,11 +591,27 @@ BEGIN
     END IF;
 
     -- Verify OTP against its stored hash.
-    IF extensions.crypt(_otp, v_otp_hash) <> v_otp_hash THEN
-        RAISE EXCEPTION 'Invalid or expired activation OTP';
+    -- IS DISTINCT FROM also handles NULL safely.
+    IF extensions.crypt(_otp, v_otp_hash)
+       IS DISTINCT FROM v_otp_hash
+    THEN
+        -- Save the failed attempt.
+        UPDATE public.student_auth_otps
+        SET
+            failed_attempts = failed_attempts + 1,
+            used_at = CASE
+                WHEN failed_attempts + 1 >= 5
+                THEN pg_catalog.now()
+                ELSE NULL
+            END
+        WHERE id = v_otp_id;
+
+        -- Return NULL instead of raising an exception.
+        -- This allows the failed-attempt update to commit.
+        RETURN NULL;
     END IF;
 
-    -- Mark OTP as used.
+    -- Mark successfully verified OTP as used.
     UPDATE public.student_auth_otps
     SET used_at = pg_catalog.now()
     WHERE id = v_otp_id;
@@ -586,5 +644,8 @@ TO service_role;
 -- 8. Uses academic year starting year for Student ID.
 -- 9. Keeps admission and enrollment in one transaction.
 -- 10. Restricts internal helper functions from direct execution.
+-- 11. Tracks failed activation OTP attempts.
+-- 12. Invalidates OTP after five incorrect attempts.
+-- 13. Restricts OTP verification to service_role.
 -- =====================================================
 */

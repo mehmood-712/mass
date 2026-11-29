@@ -1,0 +1,8 @@
+
+{
+  "deno.enablePaths": [
+    "./supabase/functions"
+  ],
+  "deno.path": "C:\\Users\\BS COM\\AppData\\Roaming\\npm\\deno.cmd"
+}
+
