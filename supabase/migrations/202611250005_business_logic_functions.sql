@@ -331,10 +331,7 @@ BEGIN
     END IF;
 
     -- Use starting year for permanent Student ID.
-    v_enrollment_year :=
-        pg_catalog.substring(
-            v_academic_year FROM 1 FOR 4
-        )::INTEGER;
+    v_enrollment_year := LEFT(v_academic_year, 4)::INTEGER;
 
     -- Validate required student information.
     IF NULLIF(pg_catalog.btrim(_full_name), '') IS NULL
