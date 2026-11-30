@@ -1,47 +1,97 @@
+
 -- =====================================================
 -- MASS Migration 005
--- Business Functions
+-- Business Logic Functions
 -- =====================================================
 
 
 -- =====================================================
--- 0. Add OTP Failed Attempts
+-- 0. VERIFY REQUIRED CRYPTO FUNCTIONS
 -- =====================================================
 
-ALTER TABLE public.student_auth_otps
-ADD COLUMN IF NOT EXISTS failed_attempts SMALLINT
-NOT NULL DEFAULT 0;
+-- MASS uses pgcrypto functions from the extensions schema.
+-- Create the extension if it is not already installed.
 
--- Ensure existing rows have valid values.
-UPDATE public.student_auth_otps
-SET failed_attempts = 0
-WHERE failed_attempts IS NULL;
+CREATE SCHEMA IF NOT EXISTS extensions;
 
-ALTER TABLE public.student_auth_otps
-ALTER COLUMN failed_attempts SET DEFAULT 0;
+CREATE EXTENSION IF NOT EXISTS pgcrypto
+WITH SCHEMA extensions;
 
-ALTER TABLE public.student_auth_otps
-ALTER COLUMN failed_attempts SET NOT NULL;
 
--- Add the constraint only if it does not already exist.
+-- Verify that the required functions are available.
 DO $$
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_catalog.pg_constraint
-        WHERE conname = 'student_auth_otps_failed_attempts_check'
-          AND conrelid = 'public.student_auth_otps'::REGCLASS
-    ) THEN
-        ALTER TABLE public.student_auth_otps
-        ADD CONSTRAINT student_auth_otps_failed_attempts_check
-        CHECK (failed_attempts BETWEEN 0 AND 5);
+    IF to_regprocedure(
+        'extensions.gen_random_bytes(integer)'
+    ) IS NULL THEN
+        RAISE EXCEPTION
+            'Required function extensions.gen_random_bytes(integer) is missing';
+    END IF;
+
+    IF to_regprocedure(
+        'extensions.crypt(text,text)'
+    ) IS NULL THEN
+        RAISE EXCEPTION
+            'Required function extensions.crypt(text,text) is missing';
+    END IF;
+
+    IF to_regprocedure(
+        'extensions.gen_salt(text)'
+    ) IS NULL THEN
+        RAISE EXCEPTION
+            'Required function extensions.gen_salt(text) is missing';
     END IF;
 END;
 $$;
 
 
 -- =====================================================
--- 1. Generate Permanent Student ID
+-- 1. ADD OTP FAILED ATTEMPTS
+-- =====================================================
+
+ALTER TABLE public.student_auth_otps
+ADD COLUMN IF NOT EXISTS failed_attempts SMALLINT
+NOT NULL DEFAULT 0;
+
+
+-- Repair existing rows if necessary.
+UPDATE public.student_auth_otps
+SET failed_attempts = 0
+WHERE failed_attempts IS NULL;
+
+
+ALTER TABLE public.student_auth_otps
+ALTER COLUMN failed_attempts SET DEFAULT 0;
+
+
+ALTER TABLE public.student_auth_otps
+ALTER COLUMN failed_attempts SET NOT NULL;
+
+
+-- Add constraint only if it does not already exist.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_constraint
+        WHERE conname =
+            'student_auth_otps_failed_attempts_check'
+          AND conrelid =
+            'public.student_auth_otps'::REGCLASS
+    ) THEN
+        ALTER TABLE public.student_auth_otps
+        ADD CONSTRAINT
+            student_auth_otps_failed_attempts_check
+        CHECK (
+            failed_attempts BETWEEN 0 AND 5
+        );
+    END IF;
+END;
+$$;
+
+
+-- =====================================================
+-- 2. GENERATE PERMANENT STUDENT ID
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.generate_student_id(
@@ -59,10 +109,28 @@ DECLARE
 BEGIN
     -- Only teachers can generate Student IDs.
     IF NOT public.is_teacher() THEN
-        RAISE EXCEPTION 'Only teachers can generate Student IDs';
+        RAISE EXCEPTION
+            'Only teachers can generate Student IDs';
     END IF;
 
-    -- Atomically allocate the next sequence number.
+    -- Validate admission class.
+    IF _admission_class IS NULL
+       OR _admission_class !~ '^[0-9]{2}$'
+    THEN
+        RAISE EXCEPTION
+            'Invalid admission class';
+    END IF;
+
+    -- Validate enrollment year.
+    IF _enrollment_year IS NULL
+       OR _enrollment_year < 1900
+       OR _enrollment_year > 9999
+    THEN
+        RAISE EXCEPTION
+            'Invalid enrollment year';
+    END IF;
+
+    -- Atomically allocate next sequence number.
     INSERT INTO public.student_id_counters (
         admission_class,
         enrollment_year,
@@ -73,11 +141,15 @@ BEGIN
         _enrollment_year,
         1
     )
-    ON CONFLICT (admission_class, enrollment_year)
+    ON CONFLICT (
+        admission_class,
+        enrollment_year
+    )
     DO UPDATE
     SET last_sequence_number =
         public.student_id_counters.last_sequence_number + 1
-    RETURNING last_sequence_number INTO v_sequence;
+    RETURNING last_sequence_number
+    INTO v_sequence;
 
     -- Generate permanent Student ID.
     v_student_id :=
@@ -86,13 +158,17 @@ BEGIN
         _enrollment_year::TEXT || '-' ||
         pg_catalog.lpad(
             v_sequence::TEXT,
-            GREATEST(3, pg_catalog.length(v_sequence::TEXT)),
+            GREATEST(
+                3,
+                pg_catalog.length(v_sequence::TEXT)
+            ),
             '0'
         );
 
     RETURN v_student_id;
 END;
 $$;
+
 
 -- Keep Student ID generator internal.
 REVOKE ALL ON FUNCTION
@@ -101,7 +177,7 @@ FROM PUBLIC, anon, authenticated;
 
 
 -- =====================================================
--- 2. Generate Class Roll Number
+-- 3. GENERATE CLASS ROLL NUMBER
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.generate_roll_number(
@@ -119,7 +195,8 @@ DECLARE
 BEGIN
     -- Only teachers can generate roll numbers.
     IF NOT public.is_teacher() THEN
-        RAISE EXCEPTION 'Only teachers can generate roll numbers';
+        RAISE EXCEPTION
+            'Only teachers can generate roll numbers';
     END IF;
 
     -- Lock class to prevent simultaneous allocations.
@@ -129,7 +206,8 @@ BEGIN
     FOR UPDATE;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Class not found';
+        RAISE EXCEPTION
+            'Class not found';
     END IF;
 
     -- Determine search range.
@@ -176,6 +254,7 @@ BEGIN
 END;
 $$;
 
+
 -- Keep Roll Number generator internal.
 REVOKE ALL ON FUNCTION
 public.generate_roll_number(UUID)
@@ -183,7 +262,7 @@ FROM PUBLIC, anon, authenticated;
 
 
 -- =====================================================
--- 3. Student Admission Function
+-- 4. STUDENT ADMISSION FUNCTION
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.admit_student(
@@ -218,7 +297,8 @@ DECLARE
 BEGIN
     -- Only teachers can admit students.
     IF NOT public.is_teacher() THEN
-        RAISE EXCEPTION 'Only teachers can admit students';
+        RAISE EXCEPTION
+            'Only teachers can admit students';
     END IF;
 
     -- Lock and verify the teacher's class.
@@ -240,7 +320,8 @@ BEGIN
 
     -- Validate admission class code.
     IF v_class_name !~ '^[0-9]{2}$' THEN
-        RAISE EXCEPTION 'Invalid admission class code';
+        RAISE EXCEPTION
+            'Invalid admission class code';
     END IF;
 
     -- Validate academic year format.
@@ -297,7 +378,7 @@ BEGIN
                 'Roll number cannot be empty';
         END IF;
 
-        -- Prevent duplicate numeric roll numbers
+        -- Prevent duplicate numeric roll numbers,
         -- such as 1, 01 and 001 in the same class.
         IF EXISTS (
             SELECT 1
@@ -367,7 +448,8 @@ BEGIN
         pg_catalog.btrim(_home_address),
         _admission_date
     )
-    RETURNING id INTO v_student_uuid;
+    RETURNING id
+    INTO v_student_uuid;
 
     -- Insert initial enrollment record.
     INSERT INTO public.enrollments (
@@ -382,7 +464,8 @@ BEGIN
         v_academic_year,
         v_roll_number
     )
-    RETURNING id INTO v_enrollment_uuid;
+    RETURNING id
+    INTO v_enrollment_uuid;
 
     -- Return admission details.
     out_student_uuid := v_student_uuid;
@@ -393,6 +476,7 @@ BEGIN
     RETURN NEXT;
 END;
 $$;
+
 
 -- Allow authenticated users to execute admission function.
 -- Teacher authorization is checked inside the function.
@@ -426,7 +510,7 @@ TO authenticated;
 
 
 -- =====================================================
--- 4. Generate Student Activation OTP
+-- 5. GENERATE STUDENT ACTIVATION OTP
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.generate_student_activation_otp(
@@ -445,7 +529,8 @@ DECLARE
 BEGIN
     -- Only teachers can generate activation OTPs.
     IF NOT public.is_teacher() THEN
-        RAISE EXCEPTION 'Only teachers can generate activation OTP';
+        RAISE EXCEPTION
+            'Only teachers can generate activation OTP';
     END IF;
 
     -- Verify student is active, has an Auth account,
@@ -475,11 +560,20 @@ BEGIN
 
     -- Convert bytes into a number from 0 to 9999.
     v_number :=
-        (pg_catalog.get_byte(v_bytes, 0)::BIGINT * 16777216)
+        (
+            pg_catalog.get_byte(v_bytes, 0)::BIGINT
+            * 16777216
+        )
         +
-        (pg_catalog.get_byte(v_bytes, 1)::BIGINT * 65536)
+        (
+            pg_catalog.get_byte(v_bytes, 1)::BIGINT
+            * 65536
+        )
         +
-        (pg_catalog.get_byte(v_bytes, 2)::BIGINT * 256)
+        (
+            pg_catalog.get_byte(v_bytes, 2)::BIGINT
+            * 256
+        )
         +
         pg_catalog.get_byte(v_bytes, 3)::BIGINT;
 
@@ -521,7 +615,7 @@ BEGIN
 END;
 $$;
 
--- Only authenticated users can invoke the function.
+
 -- Teacher authorization is checked inside the function.
 REVOKE ALL ON FUNCTION
 public.generate_student_activation_otp(UUID)
@@ -533,7 +627,7 @@ TO authenticated;
 
 
 -- =====================================================
--- 5. Verify Student Activation OTP
+-- 6. VERIFY STUDENT ACTIVATION OTP
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.verify_student_activation_otp(
@@ -557,7 +651,8 @@ BEGIN
        OR _otp IS NULL
        OR _otp !~ '^[0-9]{4}$'
     THEN
-        RAISE EXCEPTION 'Invalid activation details';
+        RAISE EXCEPTION
+            'Invalid activation details';
     END IF;
 
     -- Find and lock the latest valid activation OTP.
@@ -587,11 +682,11 @@ BEGIN
     FOR UPDATE OF o;
 
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Invalid or expired activation OTP';
+        RAISE EXCEPTION
+            'Invalid or expired activation OTP';
     END IF;
 
     -- Verify OTP against its stored hash.
-    -- IS DISTINCT FROM also handles NULL safely.
     IF extensions.crypt(_otp, v_otp_hash)
        IS DISTINCT FROM v_otp_hash
     THEN
@@ -621,6 +716,7 @@ BEGIN
 END;
 $$;
 
+
 -- Only the Supabase service role can call this function.
 REVOKE ALL ON FUNCTION
 public.verify_student_activation_otp(TEXT, TEXT)
@@ -631,21 +727,6 @@ public.verify_student_activation_otp(TEXT, TEXT)
 TO service_role;
 
 
-/*
 -- =====================================================
--- FILE SUMMARY
--- 1. Generates permanent MASS Student IDs.
--- 2. Atomically allocates Student ID sequences.
--- 3. Generates available class roll numbers.
--- 4. Supports roll numbers above 100.
--- 5. Supports automatic and manual roll numbers.
--- 6. Prevents duplicate numeric roll numbers.
--- 7. Admits students and creates initial enrollment.
--- 8. Uses academic year starting year for Student ID.
--- 9. Keeps admission and enrollment in one transaction.
--- 10. Restricts internal helper functions from direct execution.
--- 11. Tracks failed activation OTP attempts.
--- 12. Invalidates OTP after five incorrect attempts.
--- 13. Restricts OTP verification to service_role.
+-- END OF MASS MIGRATION 005
 -- =====================================================
-*/
