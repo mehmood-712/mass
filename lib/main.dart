@@ -1,10 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'app.dart';
+import 'screens/demo_menu_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MassDemoApp());
+}
 
-  runApp(const ProviderScope(child: MassApp()));
+class MassDemoApp extends StatelessWidget {
+  const MassDemoApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MASS Attendance System',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      home: const DemoMenuScreen(),
+    );
+  }
 }
