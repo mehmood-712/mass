@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../features/auth/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -26,7 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() async {
+  Future<void> _login() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -39,13 +41,23 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
 
+    final identity = _identityController.text.trim();
+
+    final authProvider = context.read<AuthProvider>();
+
+    authProvider.login(
+      userId: identity,
+      userRole: _selectedRole.toLowerCase(),
+      userName: identity,
+    );
+
     setState(() {
       _isLoading = false;
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Demo login submitted as $_selectedRole.'),
+        content: Text('Demo login successful as $_selectedRole.'),
         behavior: SnackBarBehavior.floating,
       ),
     );

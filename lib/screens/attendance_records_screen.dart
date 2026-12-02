@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/mock_attendance_data.dart';
+import '../features/attendance/attendance_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
 class AttendanceRecordsScreen extends StatefulWidget {
-  const AttendanceRecordsScreen({super.key});
+  final String? studentId;
+
+  const AttendanceRecordsScreen({super.key, this.studentId});
 
   @override
   State<AttendanceRecordsScreen> createState() =>
@@ -20,14 +24,21 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
 
   final List<String> _filters = ['All', 'Present', 'Absent', 'Leave', 'Late'];
 
+  bool get _isStudentView => widget.studentId != null;
+
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
   }
 
-  List<MassAttendanceRecord> get _filteredRecords {
-    return MockAttendanceData.attendanceRecords.where((record) {
+  List<MassAttendanceRecord> _getFilteredRecords(
+    List<MassAttendanceRecord> allRecords,
+  ) {
+    return allRecords.where((record) {
+      final matchesStudent =
+          !_isStudentView || record.studentId == widget.studentId;
+
       final matchesFilter =
           _selectedFilter == 'All' ||
           record.status.toLowerCase() == _selectedFilter.toLowerCase();
@@ -35,38 +46,48 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
       final query = _searchQuery.toLowerCase().trim();
 
       final matchesSearch =
+          _isStudentView ||
           query.isEmpty ||
           record.studentName.toLowerCase().contains(query) ||
           record.rollNumber.toLowerCase().contains(query) ||
           record.className.toLowerCase().contains(query);
 
-      return matchesFilter && matchesSearch;
+      return matchesStudent && matchesFilter && matchesSearch;
     }).toList()..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  int _countByStatus(String status) {
+  int _countByStatus(List<MassAttendanceRecord> records, String status) {
     if (status == 'All') {
-      return MockAttendanceData.attendanceRecords.length;
+      return records.length;
     }
 
-    return MockAttendanceData.attendanceRecords
+    return records
         .where((record) => record.status.toLowerCase() == status.toLowerCase())
         .length;
   }
 
   @override
   Widget build(BuildContext context) {
-    final records = _filteredRecords;
+    final attendanceProvider = context.watch<AttendanceProvider>();
+
+    final allRecords = attendanceProvider.attendanceRecords
+        .where(
+          (record) => !_isStudentView || record.studentId == widget.studentId,
+        )
+        .toList();
+
+    final records = _getFilteredRecords(allRecords);
 
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: const Text('Attendance Records'),
+        title: Text(_isStudentView ? 'My Attendance' : 'Attendance Records'),
         actions: [
-          IconButton(
-            onPressed: _showDateInfo,
-            icon: const Icon(Icons.calendar_month_outlined),
-          ),
+          if (!_isStudentView)
+            IconButton(
+              onPressed: _showDateInfo,
+              icon: const Icon(Icons.calendar_month_outlined),
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -77,32 +98,28 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  const SectionHeader(
-                    title: 'Attendance History',
-                    subtitle: 'Review student attendance records',
+                  SectionHeader(
+                    title: _isStudentView
+                        ? 'My Attendance History'
+                        : 'Attendance History',
+                    subtitle: _isStudentView
+                        ? 'Review your attendance records'
+                        : 'Review student attendance records',
                   ),
-
                   const SizedBox(height: 20),
-
-                  _buildSummaryCard(),
-
-                  const SizedBox(height: 20),
-
-                  _buildSearchField(),
-
+                  _buildSummaryCard(allRecords),
+                  if (!_isStudentView) ...[
+                    const SizedBox(height: 20),
+                    _buildSearchField(),
+                  ],
                   const SizedBox(height: 18),
-
                   const SectionHeader(
                     title: 'Filter Records',
                     subtitle: 'Select a status to narrow results',
                   ),
-
                   const SizedBox(height: 12),
-
-                  _buildFilterList(),
-
+                  _buildFilterList(allRecords),
                   const SizedBox(height: 20),
-
                   SectionHeader(
                     title: 'Records',
                     subtitle: '${records.length} records found',
@@ -112,14 +129,11 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                       icon: const Icon(Icons.filter_alt_off_outlined),
                     ),
                   ),
-
                   const SizedBox(height: 12),
-
                   if (records.isEmpty)
                     const EmptyState(
                       title: 'No Records Found',
-                      message:
-                          'Try changing the search term or selected status.',
+                      message: 'No attendance records are available for this selection.',
                       icon: Icons.search_off_rounded,
                     )
                   else
@@ -133,11 +147,11 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
     );
   }
 
-  Widget _buildSummaryCard() {
-    final total = MockAttendanceData.attendanceRecords.length;
-    final present = _countByStatus('Present');
-    final absent = _countByStatus('Absent');
-    final leave = _countByStatus('Leave');
+  Widget _buildSummaryCard(List<MassAttendanceRecord> records) {
+    final total = records.length;
+    final present = _countByStatus(records, 'Present');
+    final absent = _countByStatus(records, 'Absent');
+    final leave = _countByStatus(records, 'Leave');
 
     return Card(
       child: Padding(
@@ -216,7 +230,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
     );
   }
 
-  Widget _buildFilterList() {
+  Widget _buildFilterList(List<MassAttendanceRecord> records) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -226,7 +240,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              label: Text('$filter (${_countByStatus(filter)})'),
+              label: Text('$filter (${_countByStatus(records, filter)})'),
               selected: isSelected,
               onSelected: (_) {
                 setState(() {

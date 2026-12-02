@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/mock_attendance_data.dart';
+import '../features/student/student_provider.dart';
+import '../features/attendance/attendance_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -22,15 +25,21 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   void initState() {
     super.initState();
 
-    _selectedClass = MockAttendanceData.classes.first;
+    final classes = context.read<StudentProvider>().classes;
 
-    for (final student in MockAttendanceData.students) {
+    if (classes.isNotEmpty) {
+      _selectedClass = classes.first;
+    }
+
+    for (final student in context.read<StudentProvider>().students) {
       _attendance[student.studentId] = 'Present';
     }
   }
 
   List<MassStudent> get _classStudents {
-    return MockAttendanceData.students.where((student) {
+    final studentProvider = context.read<StudentProvider>();
+
+    return studentProvider.students.where((student) {
       return student.className == _selectedClass.name &&
           student.section == _selectedClass.section;
     }).toList();
@@ -63,11 +72,56 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   }
 
   void _confirmAttendance() {
-    if (_classStudents.isEmpty) {
+    final students = _classStudents;
+
+    if (students.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No students found in this class.')),
       );
       return;
+    }
+
+    final attendanceProvider = context.read<AttendanceProvider>();
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}';
+
+    for (final student in students) {
+      final status = _attendance[student.studentId] ?? 'Present';
+
+      final existingRecords = attendanceProvider
+          .getRecordsByStudent(student.studentId)
+          .where((record) {
+            return record.date.year == today.year &&
+                record.date.month == today.month &&
+                record.date.day == today.day;
+          })
+          .toList();
+
+      if (existingRecords.isNotEmpty) {
+        attendanceProvider.updateAttendanceStatus(
+          studentId: student.studentId,
+          date: today,
+          newStatus: status,
+          newTime: time,
+        );
+      } else {
+        attendanceProvider.addAttendanceRecord(
+          MassAttendanceRecord(
+            studentId: student.studentId,
+            studentName: student.name,
+            rollNumber: student.rollNumber,
+            className: student.className,
+            date: today,
+            status: status,
+            time: time,
+          ),
+        );
+      }
     }
 
     setState(() {
@@ -76,7 +130,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Attendance confirmed successfully (demo).'),
+        content: Text('Attendance confirmed and saved successfully.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -92,7 +146,13 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final students = _classStudents;
+    final studentProvider = context.watch<StudentProvider>();
+    final classes = studentProvider.classes;
+
+    final students = studentProvider.students.where((student) {
+      return student.className == _selectedClass.name &&
+          student.section == _selectedClass.section;
+    }).toList();
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -125,28 +185,18 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                       title: 'Class Attendance',
                       subtitle: 'Review and mark student attendance',
                     ),
-
                     const SizedBox(height: 20),
-
                     _buildDateCard(),
-
                     const SizedBox(height: 20),
-
-                    _buildClassSelector(),
-
+                    _buildClassSelector(classes),
                     const SizedBox(height: 20),
-
                     const SectionHeader(
                       title: 'Attendance Summary',
                       subtitle: 'Current class status',
                     ),
-
                     const SizedBox(height: 12),
-
                     _buildSummary(),
-
                     const SizedBox(height: 24),
-
                     SectionHeader(
                       title: 'Student List',
                       subtitle: '${students.length} students in selected class',
@@ -154,9 +204,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                         status: _isConfirmed ? 'Confirmed' : 'Pending',
                       ),
                     ),
-
                     const SizedBox(height: 12),
-
                     if (students.isEmpty)
                       const EmptyState(
                         title: 'No Students Found',
@@ -165,9 +213,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                       )
                     else
                       ...students.map((student) => _buildStudentCard(student)),
-
                     const SizedBox(height: 16),
-
                     if (_isConfirmed)
                       Container(
                         width: double.infinity,
@@ -185,7 +231,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                             SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Attendance has been confirmed in this demo.',
+                                'Attendance has been confirmed and saved.',
                                 style: TextStyle(
                                   color: AppTheme.present,
                                   fontWeight: FontWeight.w600,
@@ -199,7 +245,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                 ),
               ),
             ),
-
             _buildBottomAction(),
           ],
         ),
@@ -272,7 +317,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
     );
   }
 
-  Widget _buildClassSelector() {
+  Widget _buildClassSelector(List<MassClass> classes) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -282,13 +327,13 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<MassClass>(
-          value: _selectedClass,
+          initialValue: _selectedClass,
           isExpanded: true,
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.class_outlined),
             hintText: 'Choose a class',
           ),
-          items: MockAttendanceData.classes.map((massClass) {
+          items: classes.map((massClass) {
             return DropdownMenuItem<MassClass>(
               value: massClass,
               child: Text('${massClass.name} - Section ${massClass.section}'),
@@ -416,9 +461,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                 StatusChip(status: status),
               ],
             ),
-
             const SizedBox(height: 12),
-
             Row(
               children: [
                 Expanded(

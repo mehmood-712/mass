@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/mock_attendance_data.dart';
+import '../features/auth/auth_provider.dart';
+import '../features/student/student_provider.dart';
+import '../features/attendance/leave_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -21,11 +25,12 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
   DateTime? _selectedDate;
   String? _selectedReason;
 
-  MassStudent get _student => MockAttendanceData.students.first;
-
-  List<MassLeaveRequest> get _studentRequests {
-    return MockAttendanceData.leaveRequests
-        .where((request) => request.rollNumber == _student.rollNumber)
+  List<MassLeaveRequest> _getStudentRequests(
+    List<MassLeaveRequest> allRequests,
+    MassStudent student,
+  ) {
+    return allRequests
+        .where((request) => request.rollNumber == student.rollNumber)
         .toList()
       ..sort((a, b) => b.leaveDate.compareTo(a.leaveDate));
   }
@@ -57,7 +62,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     }
   }
 
-  void _submitRequest() {
+  void _submitRequest(MassStudent student, List<MassLeaveRequest> allRequests) {
     if (_selectedDate == null || _selectedReason == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select leave date and reason.')),
@@ -65,9 +70,9 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       return;
     }
 
-    final alreadyRequested = MockAttendanceData.leaveRequests.any(
+    final alreadyRequested = allRequests.any(
       (request) =>
-          request.rollNumber == _student.rollNumber &&
+          request.rollNumber == student.rollNumber &&
           request.leaveDate.year == _selectedDate!.year &&
           request.leaveDate.month == _selectedDate!.month &&
           request.leaveDate.day == _selectedDate!.day,
@@ -82,18 +87,18 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       return;
     }
 
-    setState(() {
-      MockAttendanceData.leaveRequests.add(
-        MassLeaveRequest(
-          studentName: _student.name,
-          rollNumber: _student.rollNumber,
-          className: _student.className,
-          leaveDate: _selectedDate!,
-          reason: _selectedReason!,
-          status: 'Pending',
-        ),
-      );
+    final leaveRequest = MassLeaveRequest(
+      studentName: student.name,
+      rollNumber: student.rollNumber,
+      className: student.className,
+      leaveDate: _selectedDate!,
+      reason: _selectedReason!,
+      status: 'Pending',
+    );
 
+    context.read<LeaveProvider>().addLeaveRequest(leaveRequest);
+
+    setState(() {
       _selectedDate = null;
       _selectedReason = null;
     });
@@ -109,12 +114,39 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
+
     return '$day/$month/${date.year}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final requests = _studentRequests;
+    final studentProvider = context.watch<StudentProvider>();
+    final authProvider = context.watch<AuthProvider>();
+    final leaveProvider = context.watch<LeaveProvider>();
+
+    final students = studentProvider.students;
+
+    if (students.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppTheme.background,
+        appBar: AppBar(
+          title: const Text('Leave Request'),
+          backgroundColor: AppTheme.imperialBlue,
+          foregroundColor: Colors.white,
+        ),
+        body: const Center(child: Text('No student information available.')),
+      );
+    }
+
+    final identity = authProvider.userId;
+
+    final student = students.firstWhere(
+      (item) => item.studentId == identity || item.rollNumber == identity,
+      orElse: () => students.first,
+    );
+
+    final allRequests = leaveProvider.leaveRequests;
+    final requests = _getStudentRequests(allRequests, student);
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -134,10 +166,10 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
             ),
             const SizedBox(height: 18),
 
-            _buildStudentCard(),
+            _buildStudentCard(student),
             const SizedBox(height: 24),
 
-            _buildLeaveForm(),
+            _buildLeaveForm(student, allRequests),
             const SizedBox(height: 28),
 
             SectionHeader(
@@ -159,7 +191,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     );
   }
 
-  Widget _buildStudentCard() {
+  Widget _buildStudentCard(MassStudent student) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -173,7 +205,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
             radius: 25,
             backgroundColor: AppTheme.primary.withValues(alpha: 0.10),
             child: Text(
-              _student.initials,
+              student.initials,
               style: const TextStyle(
                 color: AppTheme.primary,
                 fontWeight: FontWeight.bold,
@@ -186,7 +218,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _student.name,
+                  student.name,
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -195,7 +227,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_student.className} • Roll No. ${_student.rollNumber}',
+                  '${student.className} • Roll No. ${student.rollNumber}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppTheme.textSecondary,
@@ -210,7 +242,10 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     );
   }
 
-  Widget _buildLeaveForm() {
+  Widget _buildLeaveForm(
+    MassStudent student,
+    List<MassLeaveRequest> allRequests,
+  ) {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -327,7 +362,7 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
           PrimaryButton(
             label: 'Submit Leave Request',
             icon: Icons.send_rounded,
-            onPressed: _submitRequest,
+            onPressed: () => _submitRequest(student, allRequests),
           ),
         ],
       ),

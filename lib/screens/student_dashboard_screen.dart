@@ -1,20 +1,77 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data/mock_attendance_data.dart';
+import '../features/auth/auth_provider.dart';
+import '../features/student/student_provider.dart';
+import '../features/attendance/attendance_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'attendance_records_screen.dart';
+import 'leave_request_screen.dart';
+import 'student_selfie_attendance_screen.dart';
 
 class StudentDashboardScreen extends StatelessWidget {
   const StudentDashboardScreen({super.key});
 
+  void _openScreen(BuildContext context, Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  void _showComingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$feature screen will be connected soon.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final student = MockAttendanceData.students.first;
+    final students = context.watch<StudentProvider>().students;
+    final attendanceProvider = context.watch<AttendanceProvider>();
+    final authProvider = context.watch<AuthProvider>();
+
+    if (students.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppTheme.background,
+        appBar: AppBar(title: const Text('Student Dashboard')),
+        body: const Center(child: Text('No student information available.')),
+      );
+    }
+
+    final identity = authProvider.userId?.trim().toLowerCase();
+
+    MassStudent? matchedStudent;
+
+    if (identity != null && identity.isNotEmpty) {
+      for (final currentStudent in students) {
+        if (currentStudent.studentId.toLowerCase() == identity ||
+            currentStudent.rollNumber.toLowerCase() == identity) {
+          matchedStudent = currentStudent;
+          break;
+        }
+      }
+    }
+
+    if (matchedStudent == null) {
+      return Scaffold(
+        backgroundColor: AppTheme.background,
+        appBar: AppBar(title: const Text('Student Dashboard')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Student account could not be matched. Please log in again.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final student = matchedStudent;
 
     final records =
-        MockAttendanceData.attendanceRecords
-            .where((record) => record.studentId == student.studentId)
-            .toList()
+        attendanceProvider.getRecordsByStudent(student.studentId).toList()
           ..sort((a, b) => b.date.compareTo(a.date));
 
     final presentCount = records
@@ -29,7 +86,7 @@ class StudentDashboardScreen extends StatelessWidget {
         .where((record) => record.status.toLowerCase() == 'leave')
         .length;
 
-    final totalRecords = records.length;
+    final totalRecords = presentCount + absentCount + leaveCount;
 
     final percentage = totalRecords == 0
         ? 0.0
@@ -58,20 +115,14 @@ class StudentDashboardScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildWelcomeCard(student),
-
               const SizedBox(height: 24),
-
               const SectionHeader(
                 title: 'My Attendance',
                 subtitle: 'Your attendance performance',
               ),
-
               const SizedBox(height: 14),
-
               _buildAttendancePercentage(percentage),
-
               const SizedBox(height: 16),
-
               Row(
                 children: [
                   Expanded(
@@ -102,39 +153,28 @@ class StudentDashboardScreen extends StatelessWidget {
                   ),
                 ],
               ),
-
               const SizedBox(height: 24),
-
               const SectionHeader(
                 title: 'Quick Actions',
                 subtitle: 'Manage your attendance activities',
               ),
-
               const SizedBox(height: 14),
-
-              _buildQuickActions(context),
-
+              _buildQuickActions(context, student),
               const SizedBox(height: 24),
-
               SectionHeader(
                 title: 'Recent Attendance',
                 subtitle: 'Your latest attendance records',
                 trailing: TextButton(
                   onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Full attendance history is coming soon.',
-                        ),
-                      ),
+                    _openScreen(
+                      context,
+                      AttendanceRecordsScreen(studentId: student.studentId),
                     );
                   },
                   child: const Text('View All'),
                 ),
               ),
-
               const SizedBox(height: 12),
-
               if (records.isEmpty)
                 const EmptyState(
                   title: 'No Attendance Yet',
@@ -144,11 +184,8 @@ class StudentDashboardScreen extends StatelessWidget {
                 ...records
                     .take(5)
                     .map((record) => _buildAttendanceRecord(record)),
-
               const SizedBox(height: 24),
-
               _buildStudentInformation(student),
-
               const SizedBox(height: 24),
             ],
           ),
@@ -279,28 +316,32 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildQuickActions(BuildContext context) {
+  Widget _buildQuickActions(BuildContext context, MassStudent student) {
     return Column(
       children: [
         Row(
           children: [
             Expanded(
               child: _actionCard(
-                context,
                 title: 'Submit Attendance',
                 subtitle: 'Mark your presence',
                 icon: Icons.camera_alt_outlined,
                 color: AppTheme.primary,
+                onTap: () =>
+                    _openScreen(context, const StudentSelfieAttendanceScreen()),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _actionCard(
-                context,
                 title: 'My Attendance',
                 subtitle: 'View attendance history',
                 icon: Icons.calendar_month_outlined,
                 color: AppTheme.present,
+                onTap: () => _openScreen(
+                  context,
+                  AttendanceRecordsScreen(studentId: student.studentId),
+                ),
               ),
             ),
           ],
@@ -310,21 +351,21 @@ class StudentDashboardScreen extends StatelessWidget {
           children: [
             Expanded(
               child: _actionCard(
-                context,
                 title: 'Apply for Leave',
                 subtitle: 'Submit a leave request',
                 icon: Icons.event_busy_outlined,
                 color: AppTheme.leave,
+                onTap: () => _openScreen(context, const LeaveRequestScreen()),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _actionCard(
-                context,
                 title: 'My Profile',
                 subtitle: 'View personal information',
                 icon: Icons.person_outline_rounded,
                 color: AppTheme.onDuty,
+                onTap: () => _showComingSoon(context, 'Student Profile'),
               ),
             ),
           ],
@@ -333,23 +374,19 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _actionCard(
-    BuildContext context, {
+  Widget _actionCard({
     required String title,
     required String subtitle,
     required IconData icon,
     required Color color,
+    required VoidCallback onTap,
   }) {
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$title screen will be connected soon.')),
-          );
-        },
+        onTap: onTap,
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.all(14),
