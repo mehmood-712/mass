@@ -6,20 +6,6 @@
 --
 -- File:
 -- supabase/migrations/202612030006_create_subjects_and_timetable.sql
---
--- IMPORTANT DESIGN NOTES
--- 1. This migration creates STRUCTURE, RULES and SECURITY only.
---    It does NOT seed teacher assignments, class subjects or
---    timetable rows, because those need real teacher/class IDs.
---    After this migration, run the admin setup function:
---    public.mass_setup_school_timetable('<academic_year>')
--- 2. The teacher of a timetable row is DERIVED from
---    subjects.teacher_id (one subject = one teacher).
---    timetable has no separate teacher_id column, so a
---    subject/teacher mismatch is impossible.
--- 3. Timetable completeness and P1 consistency are checked by
---    DEFERRED constraint triggers at COMMIT time, under a
---    per-class advisory lock.
 -- =====================================================
 
 
@@ -59,9 +45,9 @@ $$;
 
 -- =====================================================
 -- 1. SUBJECTS
--- Each subject has exactly one subject teacher.
--- One teacher can be assigned to only one subject.
--- teacher_id stays NULL until the setup function runs.
+-- Each subject has at most one subject teacher from
+-- primary public.teachers. One teacher can be assigned
+-- to only one subject.
 -- =====================================================
 
 CREATE TABLE public.subjects (
@@ -69,24 +55,13 @@ CREATE TABLE public.subjects (
 
     subject_name TEXT NOT NULL,
 
-    -- Subject teacher (profile with role = 'teacher')
+    -- Subject teacher primary ID (public.teachers.id)
     teacher_id UUID,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT subjects_subject_name_unique
         UNIQUE (subject_name),
-
-    CONSTRAINT subjects_teacher_id_fkey
-        FOREIGN KEY (teacher_id)
-        REFERENCES public.profiles (id)
-        ON DELETE RESTRICT,
-
-    -- One teacher cannot be assigned to multiple subjects.
-    -- Deferrable so teachers can be swapped in one statement.
-    CONSTRAINT subjects_teacher_id_unique
-        UNIQUE (teacher_id)
-        DEFERRABLE INITIALLY IMMEDIATE,
 
     CONSTRAINT subjects_name_check
         CHECK (
@@ -95,7 +70,23 @@ CREATE TABLE public.subjects (
         )
 );
 
--- Static reference data (no UUIDs invented).
+DO $$
+BEGIN
+    IF to_regclass('public.teachers') IS NOT NULL THEN
+        ALTER TABLE public.subjects
+            ADD CONSTRAINT subjects_teacher_id_fkey
+            FOREIGN KEY (teacher_id)
+            REFERENCES public.teachers (id)
+            ON DELETE RESTRICT;
+    END IF;
+END;
+$$;
+
+ALTER TABLE public.subjects
+    ADD CONSTRAINT subjects_teacher_id_unique
+    UNIQUE (teacher_id)
+    DEFERRABLE INITIALLY IMMEDIATE;
+
 INSERT INTO public.subjects (subject_name)
 VALUES
     ('English'),
@@ -108,9 +99,6 @@ VALUES
 
 -- =====================================================
 -- 2. CLASS SUBJECTS
--- Every class can have all six subjects.
--- NOTE: UNIQUE (class_id, subject_id) must stay
--- NON-deferrable because timetable references it.
 -- =====================================================
 
 CREATE TABLE public.class_subjects (
@@ -131,7 +119,6 @@ CREATE TABLE public.class_subjects (
         REFERENCES public.subjects (id)
         ON DELETE RESTRICT,
 
-    -- No duplicate class-subject assignment.
     CONSTRAINT class_subjects_class_subject_unique
         UNIQUE (class_id, subject_id)
 );
@@ -157,7 +144,6 @@ CREATE TABLE public.timetable (
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-    -- Direct foreign keys (also allow API embedding).
     CONSTRAINT timetable_class_id_fkey
         FOREIGN KEY (class_id)
         REFERENCES public.classes (id)
@@ -168,20 +154,15 @@ CREATE TABLE public.timetable (
         REFERENCES public.subjects (id)
         ON DELETE RESTRICT,
 
-    -- Subject must be assigned to that class.
     CONSTRAINT timetable_class_subject_fkey
         FOREIGN KEY (class_id, subject_id)
         REFERENCES public.class_subjects (class_id, subject_id)
         ON DELETE RESTRICT,
 
-    -- A class has only one subject in a given period.
     CONSTRAINT timetable_class_day_period_unique
         UNIQUE (class_id, day_of_week, period_number)
         DEFERRABLE INITIALLY IMMEDIATE,
 
-    -- A teacher cannot teach two classes at the same time.
-    -- (subjects.teacher_id is unique, so one subject = one
-    -- teacher; one subject cannot be in two classes at once.)
     CONSTRAINT timetable_subject_day_period_unique
         UNIQUE (subject_id, day_of_week, period_number)
         DEFERRABLE INITIALLY IMMEDIATE,
@@ -192,7 +173,6 @@ CREATE TABLE public.timetable (
     CONSTRAINT timetable_period_check
         CHECK (period_number BETWEEN 1 AND 6),
 
-    -- Approved school timings.
     CONSTRAINT timetable_period_time_check
         CHECK (
             CASE period_number
@@ -216,9 +196,6 @@ CREATE TABLE public.timetable (
 
 -- =====================================================
 -- 4. INDEXES
--- (UNIQUE constraints already create indexes for
---  subjects.teacher_id, timetable class/day/period and
---  timetable subject/day/period.)
 -- =====================================================
 
 CREATE INDEX idx_class_subjects_subject
@@ -232,8 +209,7 @@ ON public.timetable (class_id, period_number);
 
 
 -- =====================================================
--- 5. SUBJECT TEACHER ROLE VALIDATION
--- Assigned subject teacher must have role = 'teacher'.
+-- 5. SUBJECT TEACHER VALIDATION & PROTECTION
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.validate_mass_subject_teacher()
@@ -243,23 +219,22 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+    v_active BOOLEAN;
     v_role TEXT;
 BEGIN
     IF NEW.teacher_id IS NULL THEN
         RETURN NEW;
     END IF;
 
-    -- Share-lock the profile so its role cannot change
-    -- while this assignment is being saved.
-    SELECT p.role
-    INTO v_role
-    FROM public.profiles AS p
-    WHERE p.id = NEW.teacher_id
+    SELECT t.is_active, t.role
+    INTO v_active, v_role
+    FROM public.teachers AS t
+    WHERE t.id = NEW.teacher_id
     FOR SHARE;
 
-    IF v_role IS DISTINCT FROM 'teacher' THEN
+    IF NOT FOUND OR v_active IS DISTINCT FROM TRUE OR v_role IS DISTINCT FROM 'teacher' THEN
         RAISE EXCEPTION
-            'Subject teacher must be a profile with teacher role';
+            'Subject teacher must be an active teacher record in public.teachers';
     END IF;
 
     RETURN NEW;
@@ -273,9 +248,6 @@ FOR EACH ROW
 EXECUTE FUNCTION public.validate_mass_subject_teacher();
 
 
--- A profile that is a subject teacher or Class Teacher
--- cannot be changed away from the teacher role.
-
 CREATE OR REPLACE FUNCTION public.protect_mass_teacher_role()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -283,8 +255,10 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-    IF OLD.role = 'teacher'
-       AND NEW.role IS DISTINCT FROM 'teacher'
+    IF (
+           NEW.role IS DISTINCT FROM 'teacher'
+           OR NEW.is_active IS DISTINCT FROM TRUE
+       )
        AND (
            EXISTS (
                SELECT 1 FROM public.subjects AS s
@@ -297,24 +271,31 @@ BEGIN
        )
     THEN
         RAISE EXCEPTION
-            'Cannot change role: profile is assigned as subject teacher or Class Teacher';
+            'Cannot deactivate or change role: teacher is assigned as subject teacher or Class Teacher';
     END IF;
 
     RETURN NEW;
 END;
 $$;
 
-CREATE TRIGGER trg_protect_mass_teacher_role
-BEFORE UPDATE OF role
-ON public.profiles
-FOR EACH ROW
-EXECUTE FUNCTION public.protect_mass_teacher_role();
+DO $$
+BEGIN
+    IF to_regclass('public.teachers') IS NOT NULL THEN
+        DROP TRIGGER IF EXISTS trg_protect_mass_teacher_role
+        ON public.teachers;
+
+        CREATE TRIGGER trg_protect_mass_teacher_role
+        BEFORE UPDATE OF role, is_active
+        ON public.teachers
+        FOR EACH ROW
+        EXECUTE FUNCTION public.protect_mass_teacher_role();
+    END IF;
+END;
+$$;
 
 
 -- =====================================================
 -- 6. CLASS TEACHER PROTECTION
--- Once a class has timetable rows, classes.teacher_id
--- may be changed ONLY by the P1 synchronization function.
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.protect_mass_class_teacher()
@@ -354,12 +335,7 @@ EXECUTE FUNCTION public.protect_mass_class_teacher();
 
 -- =====================================================
 -- 7. TIMETABLE VALIDATION AND CLASS TEACHER SYNC
--- All functions below are internal (no API access).
 -- =====================================================
-
--- 7.1 Completeness validation
--- A class either has NO timetable rows, or a COMPLETE
--- Monday-Saturday x 6-period timetable (36 rows).
 
 CREATE OR REPLACE FUNCTION public.mass_validate_timetable_completeness(
     _class_id UUID
@@ -381,7 +357,6 @@ BEGIN
     FROM public.timetable AS t
     WHERE t.class_id = _class_id;
 
-    -- No timetable at all: nothing to validate.
     IF v_count = 0 THEN
         RETURN;
     END IF;
@@ -392,7 +367,6 @@ BEGIN
             _class_id, v_count;
     END IF;
 
-    -- All 6 days x 6 periods must be present.
     SELECT COUNT(DISTINCT (t.day_of_week * 10 + t.period_number))
     INTO v_slots
     FROM public.timetable AS t
@@ -404,7 +378,6 @@ BEGIN
             _class_id;
     END IF;
 
-    -- Class must have every subject assigned.
     SELECT COUNT(*) INTO v_subject_total
     FROM public.subjects;
 
@@ -418,7 +391,6 @@ BEGIN
             _class_id, v_subject_total;
     END IF;
 
-    -- Every used subject must have an assigned teacher.
     SELECT s.subject_name
     INTO v_name
     FROM public.timetable AS t
@@ -433,7 +405,6 @@ BEGIN
             'Subject % has no assigned teacher', v_name;
     END IF;
 
-    -- Every subject of the class must appear in the week.
     SELECT s.subject_name
     INTO v_name
     FROM public.class_subjects AS cs
@@ -456,10 +427,6 @@ BEGIN
 END;
 $$;
 
-
--- 7.2 P1 teacher consistency
--- Same P1 teacher Monday to Saturday for each class.
--- (One subject = one teacher, so same P1 subject.)
 
 CREATE OR REPLACE FUNCTION public.mass_validate_p1_consistency(
     _class_id UUID
@@ -494,9 +461,6 @@ END;
 $$;
 
 
--- 7.3 Class Teacher synchronization
--- classes.teacher_id = P1 subject teacher.
-
 CREATE OR REPLACE FUNCTION public.mass_sync_class_teacher(
     _class_id UUID
 )
@@ -518,7 +482,6 @@ BEGIN
     ORDER BY t.day_of_week
     LIMIT 1;
 
-    -- No timetable: leave the existing Class Teacher alone.
     IF NOT FOUND OR v_p1_teacher IS NULL THEN
         RETURN;
     END IF;
@@ -529,7 +492,6 @@ BEGIN
         WHERE c.id = _class_id
           AND c.teacher_id IS DISTINCT FROM v_p1_teacher
     ) THEN
-        -- Allow the protection trigger for this update only.
         PERFORM pg_catalog.set_config(
             'mass.class_teacher_sync', 'on', true
         );
@@ -546,8 +508,6 @@ END;
 $$;
 
 
--- 7.4 Full check for one class (lock + validate + sync)
-
 CREATE OR REPLACE FUNCTION public.mass_check_class_timetable(
     _class_id UUID
 )
@@ -557,8 +517,6 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-    -- Validation reads other transactions' committed rows.
-    -- That is only reliable in READ COMMITTED mode.
     IF pg_catalog.current_setting('transaction_isolation')
        <> 'read committed'
     THEN
@@ -566,7 +524,6 @@ BEGIN
             'Timetable changes require READ COMMITTED transaction isolation';
     END IF;
 
-    -- One timetable writer per class at commit time.
     PERFORM pg_catalog.pg_advisory_xact_lock(
         60601,
         pg_catalog.hashtext(_class_id::TEXT)
@@ -578,9 +535,6 @@ BEGIN
 END;
 $$;
 
-
--- 7.5 Trigger function for timetable changes
--- Handles INSERT, UPDATE (including class change) and DELETE.
 
 CREATE OR REPLACE FUNCTION public.mass_timetable_deferred_check()
 RETURNS TRIGGER
@@ -607,7 +561,6 @@ BEGIN
 END;
 $$;
 
--- Runs at COMMIT, after all rows of a bulk operation exist.
 CREATE CONSTRAINT TRIGGER trg_mass_timetable_deferred_check
 AFTER INSERT OR UPDATE OR DELETE
 ON public.timetable
@@ -615,10 +568,6 @@ DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
 EXECUTE FUNCTION public.mass_timetable_deferred_check();
 
-
--- 7.6 Trigger function for subject teacher changes
--- If a subject teacher changes, every class that uses the
--- subject is re-validated and its Class Teacher re-synced.
 
 CREATE OR REPLACE FUNCTION public.mass_subject_deferred_check()
 RETURNS TRIGGER
@@ -653,11 +602,8 @@ EXECUTE FUNCTION public.mass_subject_deferred_check();
 
 -- =====================================================
 -- 8. AUTHORIZATION HELPER FUNCTIONS
--- NOTE: is_teacher_of_class() from Migration 004 is NOT
--- changed. It still means "Class Teacher" only.
 -- =====================================================
 
--- Is the logged-in teacher the teacher of this subject?
 CREATE OR REPLACE FUNCTION public.is_teacher_of_subject(
     _subject_id UUID
 )
@@ -670,15 +616,16 @@ AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.subjects s
+        JOIN public.teachers t
+          ON t.id = s.teacher_id
         WHERE s.id = _subject_id
-          AND s.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
 
 
--- Does the logged-in teacher teach a subject assigned
--- to this class? (Subject-teacher access only.)
 CREATE OR REPLACE FUNCTION public.is_subject_teacher_of_class(
     _class_id UUID
 )
@@ -693,15 +640,16 @@ AS $$
         FROM public.class_subjects cs
         JOIN public.subjects s
           ON s.id = cs.subject_id
+        JOIN public.teachers t
+          ON t.id = s.teacher_id
         WHERE cs.class_id = _class_id
-          AND s.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
 
 
--- Does the logged-in student belong to a class that
--- has this subject?
 CREATE OR REPLACE FUNCTION public.is_student_of_subject(
     _subject_id UUID
 )
@@ -720,8 +668,6 @@ AS $$
 $$;
 
 
--- Is the logged-in teacher the CLASS TEACHER of the
--- student's current class? (Full student profile access.)
 CREATE OR REPLACE FUNCTION public.is_teacher_of_student(
     _student_id UUID
 )
@@ -736,9 +682,12 @@ AS $$
         FROM public.enrollments e
         JOIN public.classes c
           ON c.id = e.class_id
+        JOIN public.teachers t
+          ON t.id = c.teacher_id
         WHERE e.student_id = _student_id
           AND e.is_current = TRUE
-          AND c.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
@@ -746,9 +695,6 @@ $$;
 
 -- =====================================================
 -- 9. LIMITED ROSTER RPC FOR SUBJECT TEACHERS
--- Returns ONLY: roll number, student name, class, section.
--- No father name, DOB, gender, contact, address,
--- photos, OTP data or internal IDs.
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.get_subject_class_roster(
@@ -801,11 +747,6 @@ ALTER TABLE public.class_subjects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.timetable ENABLE ROW LEVEL SECURITY;
 
 
--- 10.1 Remove over-broad Migration 004 policies.
--- PostgreSQL permissive policies combine with OR, so the
--- old "any teacher" policies MUST be dropped; adding new
--- narrower policies alone would not block them.
-
 DROP POLICY IF EXISTS "Teachers can create assigned classes"
 ON public.classes;
 
@@ -837,9 +778,6 @@ DROP POLICY IF EXISTS "Teachers can view student OTP status"
 ON public.student_auth_otps;
 
 
--- 10.2 Classes: subject teachers can see the classes they teach
--- (Class Teacher and Student policies from 004 remain.)
-
 CREATE POLICY "Subject teachers can view taught classes"
 ON public.classes
 FOR SELECT
@@ -848,8 +786,6 @@ USING (
     public.is_subject_teacher_of_class(id)
 );
 
-
--- 10.3 Students: Class Teacher only (full profile)
 
 CREATE POLICY "Class teachers can view their student profiles"
 ON public.students
@@ -871,8 +807,6 @@ WITH CHECK (
 );
 
 
--- 10.4 Enrollments: Class Teacher only
-
 CREATE POLICY "Class teachers can view class enrollments"
 ON public.enrollments
 FOR SELECT
@@ -892,8 +826,6 @@ WITH CHECK (
     public.is_teacher_of_class(class_id)
 );
 
-
--- 10.5 Reference photos: Class Teacher only
 
 CREATE POLICY "Class teachers can view reference photos"
 ON public.student_reference_photos
@@ -924,8 +856,6 @@ WITH CHECK (
 );
 
 
--- 10.6 OTP metadata: Class Teacher only
-
 CREATE POLICY "Class teachers can view student OTP status"
 ON public.student_auth_otps
 FOR SELECT
@@ -934,8 +864,6 @@ USING (
     public.is_teacher_of_student(student_id)
 );
 
-
--- 10.7 Subjects
 
 CREATE POLICY "Teachers can view subjects"
 ON public.subjects
@@ -954,10 +882,6 @@ USING (
 );
 
 
--- 10.8 Class subjects
--- (Helper functions are SECURITY DEFINER to avoid policy
---  recursion between subjects and class_subjects.)
-
 CREATE POLICY "Teachers can view related class subjects"
 ON public.class_subjects
 FOR SELECT
@@ -975,11 +899,6 @@ USING (
     public.is_student_in_class(class_id)
 );
 
-
--- 10.9 Timetable
--- Class Teacher sees the whole class timetable.
--- Subject teacher sees only the periods of their subject.
--- Student sees only their own class timetable.
 
 CREATE POLICY "Teachers can view related timetable"
 ON public.timetable
@@ -1001,15 +920,7 @@ USING (
 
 -- =====================================================
 -- 11. TABLE PERMISSIONS (GRANTS)
--- Supabase may grant broad default privileges on new
--- tables (including DELETE and TRUNCATE, which ignore RLS).
--- Everything is reset, then exactly what is needed is
--- granted again.
 -- =====================================================
-
--- 11.1 New tables: read-only for logged-in users.
--- All writes happen through trusted administrative
--- operations (SQL / service_role).
 
 REVOKE ALL ON TABLE public.subjects
 FROM PUBLIC, anon, authenticated;
@@ -1025,9 +936,6 @@ GRANT SELECT ON public.class_subjects TO authenticated;
 GRANT SELECT ON public.timetable TO authenticated;
 
 
--- 11.2 Existing tables: reset, then restore the grants of
--- Migration 004, with the tightening described inline.
-
 REVOKE ALL ON TABLE public.profiles
 FROM PUBLIC, anon, authenticated;
 
@@ -1035,18 +943,12 @@ GRANT SELECT ON public.profiles TO authenticated;
 GRANT UPDATE (full_name) ON public.profiles TO authenticated;
 
 
--- Classes: Class Teacher is now controlled by the timetable,
--- and the six classes are created by administrators.
--- Direct INSERT/UPDATE by app users is removed.
 REVOKE ALL ON TABLE public.classes
 FROM PUBLIC, anon, authenticated;
 
 GRANT SELECT ON public.classes TO authenticated;
 
 
--- Students: Class Teachers may edit personal details only.
--- Identity columns (id, user_id, permanent ID parts,
--- created_at) cannot be changed from the app.
 REVOKE ALL ON TABLE public.students
 FROM PUBLIC, anon, authenticated;
 
@@ -1066,7 +968,6 @@ ON public.students
 TO authenticated;
 
 
--- Enrollments: only roll number and current flag are editable.
 REVOKE ALL ON TABLE public.enrollments
 FROM PUBLIC, anon, authenticated;
 
@@ -1077,14 +978,12 @@ ON public.enrollments
 TO authenticated;
 
 
--- Student ID counters: unchanged (read only).
 REVOKE ALL ON TABLE public.student_id_counters
 FROM PUBLIC, anon, authenticated;
 
 GRANT SELECT ON public.student_id_counters TO authenticated;
 
 
--- Attendance model: unchanged from Migration 004.
 REVOKE ALL ON TABLE public.attendance_sessions
 FROM PUBLIC, anon, authenticated;
 
@@ -1132,8 +1031,6 @@ ON public.attendance_corrections
 TO authenticated;
 
 
--- Reference photos: history is kept; only the "current"
--- flag may change.
 REVOKE ALL ON TABLE public.student_reference_photos
 FROM PUBLIC, anon, authenticated;
 
@@ -1146,8 +1043,6 @@ ON public.student_reference_photos
 TO authenticated;
 
 
--- OTP metadata only (otp_hash and failed_attempts excluded),
--- exactly as in Migration 004.
 REVOKE ALL ON TABLE public.student_auth_otps
 FROM PUBLIC, anon, authenticated;
 
@@ -1167,9 +1062,6 @@ TO authenticated;
 -- =====================================================
 -- 12. FUNCTION PERMISSIONS
 -- =====================================================
-
--- 12.1 Internal trigger / validation functions:
--- not callable by any API role.
 
 REVOKE ALL ON FUNCTION public.validate_mass_subject_teacher()
 FROM PUBLIC, anon, authenticated;
@@ -1198,9 +1090,6 @@ FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.mass_subject_deferred_check()
 FROM PUBLIC, anon, authenticated;
 
-
--- 12.2 New authorization helpers and roster RPC:
--- logged-in users only.
 
 REVOKE ALL ON FUNCTION public.is_teacher_of_subject(UUID)
 FROM PUBLIC, anon;
@@ -1233,9 +1122,6 @@ GRANT EXECUTE ON FUNCTION public.get_subject_class_roster(UUID)
 TO authenticated;
 
 
--- 12.3 Migration 004 helpers: remove anon execution
--- (Migration 004 revoked only PUBLIC). Semantics unchanged.
-
 REVOKE ALL ON FUNCTION public.is_teacher()
 FROM anon;
 
@@ -1257,15 +1143,7 @@ FROM anon;
 
 -- =====================================================
 -- 13. ADMINISTRATIVE SETUP FUNCTIONS
--- These run only AFTER real teacher profiles and class
--- records exist. They never invent UUIDs: every ID is read
--- from the real database. They can be executed only by
--- the database owner / service_role (not by app users).
 -- =====================================================
-
--- 13.1 Find the six real classes (codes 01-06) of an
--- academic year. Fails clearly if any is missing or
--- ambiguous.
 
 CREATE OR REPLACE FUNCTION public.mass_resolve_setup_classes(
     _academic_year TEXT
@@ -1342,10 +1220,6 @@ END;
 $$;
 
 
--- 13.2 Assign the six approved teachers to their subjects.
--- Teachers are found by exact full name among profiles
--- with role = 'teacher'.
-
 CREATE OR REPLACE FUNCTION public.mass_setup_subject_teachers()
 RETURNS VOID
 LANGUAGE plpgsql
@@ -1391,9 +1265,10 @@ BEGIN
     LOOP
         SELECT COUNT(*)
         INTO v_count
-        FROM public.profiles AS p
-        WHERE p.role = 'teacher'
-          AND pg_catalog.lower(pg_catalog.btrim(p.full_name))
+        FROM public.teachers AS t
+        WHERE t.is_active = TRUE
+          AND t.role = 'teacher'
+          AND pg_catalog.lower(pg_catalog.btrim(t.teacher_name))
               = pg_catalog.lower(v_rec.teacher_name);
 
         IF v_count = 0 THEN
@@ -1404,15 +1279,16 @@ BEGIN
 
         IF v_count > 1 THEN
             RAISE EXCEPTION
-                'More than one teacher profile is named %. Manual review required.',
+                'More than one active teacher record is named %. Manual review required.',
                 v_rec.teacher_name;
         END IF;
 
-        SELECT p.id
+        SELECT t.id
         INTO v_id
-        FROM public.profiles AS p
-        WHERE p.role = 'teacher'
-          AND pg_catalog.lower(pg_catalog.btrim(p.full_name))
+        FROM public.teachers AS t
+        WHERE t.is_active = TRUE
+          AND t.role = 'teacher'
+          AND pg_catalog.lower(pg_catalog.btrim(t.teacher_name))
               = pg_catalog.lower(v_rec.teacher_name);
 
         v_ids := v_ids || pg_catalog.jsonb_build_object(
@@ -1422,19 +1298,16 @@ BEGIN
 
     IF v_missing <> '' THEN
         RAISE EXCEPTION
-            'Teacher profiles not found (role must be teacher):%',
+            'Active teacher records not found in public.teachers:%',
             v_missing;
     END IF;
 
-    -- One statement, so teacher swaps are checked together.
     UPDATE public.subjects AS s
     SET teacher_id = (v_ids ->> s.subject_name)::UUID
     WHERE (v_ids ->> s.subject_name) IS NOT NULL;
 END;
 $$;
 
-
--- 13.3 Assign all six subjects to each of the six classes.
 
 CREATE OR REPLACE FUNCTION public.mass_setup_class_subjects(
     _academic_year TEXT
@@ -1461,10 +1334,6 @@ BEGIN
 END;
 $$;
 
-
--- 13.4 Create the approved rotating weekly timetable
--- (6 classes x 6 days x 6 periods = 216 rows).
--- Never overwrites existing timetable rows.
 
 CREATE OR REPLACE FUNCTION public.mass_setup_weekly_timetable(
     _academic_year TEXT
@@ -1510,9 +1379,6 @@ BEGIN
             'Timetable rows already exist for these classes. Setup never overwrites them.';
     END IF;
 
-    -- Subject index = ((class_no - 1) + (period_no - 1)) mod 6 + 1
-    -- Class 1: English, Urdu, Mathematics, Science, Islamiat, Social Studies
-    -- Class 2 starts at Urdu ... Class 6 starts at Social Studies.
     INSERT INTO public.timetable (
         class_id,
         subject_id,
@@ -1558,11 +1424,6 @@ END;
 $$;
 
 
--- 13.5 One-call setup: teachers -> class subjects -> timetable.
--- Completeness, P1 consistency and Class Teacher sync are
--- verified by the deferred triggers when the call commits.
--- Run it only ONCE.
-
 CREATE OR REPLACE FUNCTION public.mass_setup_school_timetable(
     _academic_year TEXT
 )
@@ -1590,8 +1451,6 @@ END;
 $$;
 
 
--- Setup functions: database owner and service_role only.
-
 REVOKE ALL ON FUNCTION public.mass_resolve_setup_classes(TEXT)
 FROM PUBLIC, anon, authenticated;
 
@@ -1613,8 +1472,6 @@ TO service_role;
 
 -- =====================================================
 -- 14. MIGRATION SELF-CHECK
--- If any security expectation fails, the whole migration
--- is rolled back instead of leaving a weak database.
 -- =====================================================
 
 DO $$
@@ -1626,7 +1483,6 @@ BEGIN
         RAISE EXCEPTION 'Self-check failed: six subjects expected';
     END IF;
 
-    -- RLS enabled on the three new tables.
     IF EXISTS (
         SELECT 1
         FROM pg_catalog.pg_class AS c
@@ -1657,7 +1513,6 @@ BEGIN
         'public.timetable'
     ]
     LOOP
-        -- anon must have no access of any kind.
         IF pg_catalog.has_any_column_privilege(
                'anon', v_table, 'SELECT,INSERT,UPDATE,REFERENCES'
            )
@@ -1669,7 +1524,6 @@ BEGIN
                 'Self-check failed: anon has access to %', v_table;
         END IF;
 
-        -- authenticated must never DELETE / TRUNCATE.
         IF pg_catalog.has_table_privilege(
                'authenticated', v_table,
                'DELETE,TRUNCATE,TRIGGER,REFERENCES'
@@ -1681,7 +1535,6 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- New tables: authenticated is read-only.
     IF pg_catalog.has_any_column_privilege(
            'authenticated', 'public.subjects', 'INSERT,UPDATE'
        )
@@ -1696,7 +1549,6 @@ BEGIN
             'Self-check failed: authenticated can write subjects/timetable';
     END IF;
 
-    -- No "any teacher" policy may remain on private student tables.
     SELECT COUNT(*)
     INTO v_bad_policies
     FROM pg_catalog.pg_policies AS p
@@ -1718,7 +1570,6 @@ BEGIN
             'Self-check failed: broad teacher policy still exists';
     END IF;
 
-    -- Function execution: no anon, no PUBLIC.
     IF pg_catalog.has_function_privilege(
            'anon',
            'public.get_subject_class_roster(uuid)',
@@ -1745,30 +1596,3 @@ $$;
 -- =====================================================
 -- END OF MASS MIGRATION 006
 -- =====================================================
-
-/*
-====================================================
-FILE SUMMARY: Migration 006 — Subjects & Timetable
-
-Includes:
-1. subjects (six subjects, one unique teacher each),
-   class_subjects and timetable tables.
-2. Monday-Saturday, six periods, approved timings.
-3. Deferred, lock-protected timetable validation:
-   36 entries per class, P1 consistency, teacher
-   conflicts, automatic Class Teacher sync.
-4. Subject-teacher role validation.
-5. Limited roster RPC for subject teachers.
-6. RLS: Class Teacher gets full student access;
-   subject teachers get roster RPC only; students see
-   only their own class.
-7. Removal of over-broad Migration 004 teacher policies
-   and unsafe default table/function privileges.
-8. Admin setup functions (run after real teacher and
-   class records exist).
-
-Purpose:
-Secure subject, timetable and Class Teacher foundation
-for MASS without changing Migrations 001-005 files.
-====================================================
-*/

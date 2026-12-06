@@ -24,6 +24,24 @@ Important Note:
 - Is migration mein koi RLS policy, trigger ya custom function create nahi hota.
 - role column mein koi default value define nahi ki gayi.
 
+File 1: 202611250001_create_profiles.sql
+A. File identification
+- Folder path: supabase/migrations (project migrations folder)
+- Filename: 202611250001_create_profiles.sql
+- Current migration/component: Migration 001 (public.profiles table)
+B. Existing problem
+- profiles table mein role ka check constraint sirf 'teacher' aur 'student' allow karta hai, lekin jab naya Auth user banta hai aur us ka role abhi explicitly assign/link nahi hua, to role ko temporarily NULL rakhne ki gunjaish nahi thi.
+- profiles ko secondary/common account table rakhne ke liye zaroori hai ke role tab tak NULL rahe jab tak teacher/student primary record ya explicit trusted assignment ke zariye role set na ho.
+C. Required changes
+- profiles_role_check ko update karein taake role IS NULL OR role IN ('teacher', 'student') allow ho, aur koi default role set na ho.
+- email par @mass.com domain ya general non-empty trimmed email constraint ko preserve karein (teachers ke liye @mass.com aur students/accounts ke liye valid non-empty email).
+E. Change summary
+- File changed: 202611250001_create_profiles.sql
+- Database object changed: public.profiles (profiles_role_check constraint)
+- Previous behavior: role was NOT NULL restricted strictly to 'teacher' or 'student' with no NULL state before role assignment.
+- New behavior: role is nullable until explicitly assigned ('teacher' or 'student') and has no default role.
+- Dependent files/components: Migration 004 (handle_new_user), Migration 007 (sync_teacher_to_profile), and Auth linking workflows.
+
 ------------------------------------------------------------------------------------------------------------------------------
 
 Migration 002 — Create Core Tables and Supporting Workflow Tables
@@ -94,9 +112,22 @@ Final Output:
 - Foreign key columns ki provision, jin ki actual FK constraints Migration 003 mein add honi hain.
 - Attendance aur student authentication workflows ke liye initial database structure.
 Important Notes:
-- Is migration mein RLS policies, triggers aur custom functions create nahi hote.
+- Is migration mein RLS policies, triggers aur custom functions create nahi hotay.
 - Is migration mein columns ke foreign key relationships abhi formally define nahi kiye gaye; unke liye Migration 003 relevant hai.
 - Is migration mein detailed validation constraints aur unique indexes bhi abhi define nahi kiye gaye.
+
+File 2: 202611250002_create_core_tables.sql
+A. File identification
+- Folder path: supabase/migrations
+- Filename: 202611250002_create_core_tables.sql
+- Current migration/component: Migration 002 (Core & supporting workflow tables)
+B. Existing problem
+- Is file mein students aur baqi core tables ka structure pehle hi primary entities (students.id UUID PK, user_id nullable for unlinked/CSV-imported students) ke mutabiq banaya gaya hai, aur classes.teacher_id ka foreign key constraint Migration 003 mein aata hai.
+C. Required changes
+- Is file mein koi change nahi — kyunki students pehle hi apni independent id (UUID PRIMARY KEY) aur nullable user_id ke saath create hoti hai, aur classes.teacher_id ki FK definition Migration 003 aur 007 ke mutabiq handle ki jaati hai.
+E. Change summary
+- File: 202611250002_create_core_tables.sql — Is file mein koi change nahi.
+- Reason: Table definitions aur nullable students.user_id pehle hi required architecture ke mutabiq hain; foreign keys aur constraints Migration 003 aur 007 mein manage hotay hain.
 
 ------------------------------------------------------------------------------------------------------------------------------
 
@@ -208,6 +239,24 @@ Important Notes
 - Is migration mein profiles table ke saath multiple foreign key dependencies establish hoti hain.
 - Attendance ka marked_at nullable hi rehta hai.
 - Ye migration data integrity enforce karti hai; teacher/student permissions Migration 004 mein define hoti hain.
+
+File 3: 202611250003_add_constraints_indexes.sql
+A. File identification
+- Folder path: supabase/migrations
+- Filename: 202611250003_add_constraints_indexes.sql
+- Current migration/component: Migration 003 (Constraints & indexes)
+B. Existing problem
+- classes_teacher_id_fkey public.profiles(id) ko reference kar raha tha, jabke classes.teacher_id ko primary public.teachers(id) ko reference karna chahiye.
+- students_user_id_fkey public.profiles(id) ko reference kar raha tha; student record ka Auth link auth.users(id) (ON DELETE SET NULL) hona chahiye taake student primary record profiles par depend na kare.
+C. Required changes
+- classes_teacher_id_fkey ko REFERENCES public.teachers(id) ON DELETE RESTRICT par set karein (aur public.teachers maujood na ho to guard ke saath create karein taake execution order safe rahe).
+- students_user_id_fkey ko REFERENCES auth.users(id) ON DELETE SET NULL par set karein.
+E. Change summary
+- File changed: 202611250003_add_constraints_indexes.sql
+- Database objects changed: classes_teacher_id_fkey, students_user_id_fkey
+- Previous behavior: Both referenced public.profiles(id).
+- New behavior: classes_teacher_id_fkey references public.teachers(id) (with guard if teachers is created in Migration 007) and students_user_id_fkey references auth.users(id) ON DELETE SET NULL.
+- Dependent files/components: classes, students, Migration 004, Migration 006, Migration 007.
 
 --------------------------------------------------------------------------------------------------------------------
 
@@ -348,6 +397,26 @@ Important Architecture Notes
 4. OTP Security: Authenticated users ko OTP hash ka direct SELECT access nahi diya gaya.
 5. Important Dependency: Is migration mein profiles table aur profiles.role par multiple functions aur policies depend karti hain.
 
+File 4: 202611250004_setup_rls_policies.sql
+A. File identification
+- Folder path: supabase/migrations
+- Filename: 202611250004_setup_rls_policies.sql
+- Current migration/component: Migration 004 (RLS, helper functions, permissions & auth signup trigger)
+B. Existing problem
+- handle_new_user() har naye Auth user ko default 'student' role assign karti thi — jo "no default role" requirement ke khilaf hai.
+- is_teacher() sirf profiles.role = 'teacher' dekhti thi, jabke teacher identity primary table public.teachers (t.user_id = auth.uid() AND t.is_active = true) se verify honi chahiye.
+- is_teacher_of_class, is_teacher_of_enrollment, is_teacher_of_attendance aur "Teachers can create assigned classes" / "Teachers can update assigned classes" c.teacher_id = auth.uid() compare kar rahe thay, jabke c.teacher_id ab teachers.id hai.
+C. Required changes
+- handle_new_user() ko update karein taake naye Auth user ke liye profiles row banate waqt role NULL rahe (kisi bhi matched teacher/student record ke email se automatically link karke role set kare agar active primary record pehle se match ho, warna NULL rakhe — koi default 'student' ya 'teacher' na de).
+- is_teacher() ko update karein taake active public.teachers record (t.user_id = auth.uid() AND t.is_active = TRUE) check ho.
+- is_teacher_of_class, is_teacher_of_enrollment, is_teacher_of_attendance aur classes policies ko teachers.id ke zariye auth.uid() match karne ke liye update karein.
+E. Change summary
+- File changed: 202611250004_setup_rls_policies.sql
+- Database objects changed: is_teacher(), is_student_owner(), is_teacher_of_class(), is_student_in_class(), is_teacher_of_enrollment(), is_teacher_of_attendance(), classes policies, and handle_new_user().
+- Previous behavior: handle_new_user() hardcoded 'student' for every new user; teacher helpers matched teacher_id = auth.uid() directly.
+- New behavior: No default role is ever assigned; teacher identity resolves through active public.teachers (user_id = auth.uid()) and classes.teacher_id (teachers.id).
+- Dependent files/components: Migration 005, Migration 006, Migration 007.
+
 -----------------------------------------------------------------------------------------------------------------------
 
 Migration 005 — Business Logic Functions
@@ -462,6 +531,25 @@ Important Architecture Notes
 4. OTP verification function direct Flutter client ke liye accessible nahi; server-side service_role access required hai.
 5. Important dependency: is_teacher() aur student account linking ke liye existing profiles aur students tables use hoti hain.
 6. generate_student_activation_otp() ke liye student ka Auth account pehle se linked hona zaroori hai (students.user_id IS NOT NULL).
+
+File 5: 202611250005_business_logic_functions.sql
+A. File identification
+- Folder path: supabase/migrations
+- Filename: 202611250005_business_logic_functions.sql
+- Current migration/component: Migration 005 (Business logic functions: admission & activation OTPs)
+B. Existing problem
+- admit_student(...) c.teacher_id = auth.uid() check kar raha tha, jabke c.teacher_id ab teachers.id hai.
+- generate_student_activation_otp(UUID) aur verify_student_activation_otp(TEXT, TEXT) dono s.user_id IS NOT NULL require kar rahe thay — jis se CSV-imported ya unlinked student ka activation workflow ruk sakta tha jab s.user_id abhi NULL ho.
+C. Required changes
+- admit_student(...) mein logged-in teacher ka teachers.id resolve karein (t.user_id = auth.uid() AND t.is_active = TRUE) aur c.teacher_id = v_teacher_id verify karein.
+- generate_student_activation_otp(UUID) mein c.teacher_id = v_teacher_id check karein aur active student ke liye OTP generate karein chahe s.user_id NULL ho ya linked.
+- verify_student_activation_otp(TEXT, TEXT) mein OTP verify karke used_at mark karein aur s.user_id (jo NULL bhi ho sakta hai jab tak Auth account link na ho) return karein taake server-side Edge Function Auth account create/link kar sake.
+E. Change summary
+- File changed: 202611250005_business_logic_functions.sql
+- Database objects changed: admit_student(), generate_student_activation_otp(), verify_student_activation_otp()
+- Previous behavior: Teacher check compared c.teacher_id = auth.uid() and activation OTP functions required s.user_id IS NOT NULL.
+- New behavior: Teacher check resolves public.teachers.id from auth.uid(); students can be admitted/imported with user_id = NULL and still receive/verify activation OTPs before Auth account linking.
+- Dependent files/components: classes, students, enrollments, student_auth_otps, Edge Functions.
 
 ----------------------------------------------------------------------------------------------------------------------
 
@@ -599,6 +687,24 @@ Important architecture notes:
 - Subject teachers aur Class Teachers ke permissions alag rakhe gaye hain.
 - Migration timetable rows aur teacher assignments seed nahi karti; administrative setup baad mein run karna hota hai.
 
+File 6: 202612030006_create_subjects_and_timetable.sql
+A. File identification
+- Folder path: supabase/migrations
+- Filename: 202612030006_create_subjects_and_timetable.sql
+- Current migration/component: Migration 006 (Subjects, class subjects, weekly timetable, Class Teacher sync & RLS)
+B. Existing problem
+- subjects.teacher_id profiles(id) ko reference kar raha tha — ab isay primary table public.teachers(id) ko reference karna chahiye.
+- validate_mass_subject_teacher(), protect_mass_teacher_role(), mass_validate_p1_consistency(), mass_sync_class_teacher(), is_teacher_of_subject(), is_subject_teacher_of_class(), is_teacher_of_student(), aur mass_setup_subject_teachers() sab profiles aur auth.uid() ko teacher ID ke taur par treat kar rahe thay, jabke ab teachers.id primary teacher key hai.
+C. Required changes
+- subjects.teacher_id ka foreign key REFERENCES public.teachers(id) ON DELETE RESTRICT set karein.
+- Subject teacher validation, role protection, P1 consistency, Class Teacher sync, teacher authorization helpers, aur mass_setup_subject_teachers() ko public.teachers (id aur user_id) ke mutabiq update karein.
+E. Change summary
+- File changed: 202612030006_create_subjects_and_timetable.sql
+- Database objects changed: subjects.teacher_id FK, validate_mass_subject_teacher(), protect_mass_teacher_role(), is_teacher_of_subject(), is_subject_teacher_of_class(), is_teacher_of_student(), mass_setup_subject_teachers().
+- Previous behavior: Teacher assignments and checks used profiles.id and auth.uid() directly.
+- New behavior: Teacher assignments and checks use primary public.teachers.id and resolve auth.uid() via teachers.user_id.
+- Dependent files/components: subjects, classes, timetable, Migration 007.
+
 -----------------------------------------------------------------------------------------------------------------------
 
 Migration 007 — Teachers Primary Table & Profile Synchronization
@@ -606,7 +712,7 @@ File: supabase/migrations/202612040007_create_teachers_table.sql
 1. Purpose
 Is migration ka purpose teachers ke liye separate teachers table create karna hai, jahan teacher ki primary information store hogi.
 
-Saath hi, teacher ka name, email aur role existing profiles table mein automatically synchronize hote hain, taake existing application/database relationships compatible rahen.
+Saath hi, teacher ka name, email aur role existing profiles table mein automatically synchronize hotay hain, taake existing application/database relationships compatible rahen.
 2. Table Created: teachers
 Teacher-specific information store karne ke liye new table create hoti hai.
 Column	Description
@@ -640,38 +746,4 @@ Relationships:
 - employment_type allowed values: permanent, contract, visiting, ya NULL.
 - Email ke liye case-insensitive unique index create hota hai, taake duplicate emails different letter casing ke saath insert na hon.
 4. Row Level Security
-teachers table par RLS enable ki gayi hai.
-
-Important: Is migration mein teachers table ke liye koi RLS policy ya table-level GRANT create nahi kiya gaya. Is liye application users ko access dene ke liye separate permissions/policies ki zaroorat hogi.
-5. Function Created
-sync_teacher_to_profile()
-
-Ye SECURITY DEFINER trigger function hai.
-
-Teacher record insert ya update hone par:
-- teachers.teacher_name → profiles.full_name
-- teachers.email → profiles.email
-- teachers.role → profiles.role
-Agar matching profile nahi milti, function exception raise karta hai.
-6. Trigger Created
-sync_teacher_profile_trigger
-
-Ye AFTER INSERT OR UPDATE trigger hai.
-
-Trigger in columns mein change par execute hota hai:
-- teacher_name
-- email
-- role
-- user_id
-Iska result ye hai ke teachers table primary teacher information rakhti hai, jabke profiles mein display/account information automatically synchronize hoti hai.
-7. Final Output
-Migration 007 MASS mein separate teacher records ka foundation create karti hai.
-
-Important architecture notes:
-- teachers table teacher-specific information ki primary storage hai.
-- profiles abhi bhi exist karti hai aur teacher account se linked hai.
-- profiles mein teacher name, email aur role synchronization trigger ke through hota hai.
-- Migration student table ya student workflow modify nahi karti.
-- Migration existing teacher profiles ko automatically teachers table mein migrate/insert nahi karti.
-- Teacher table par RLS enabled hai, lekin policies aur app-user grants abhi define nahi kiye gaye.
-Dependency: Ye migration existing profiles table par depend karti hai. profiles ko remove karne ka future decision is migration aur is par dependent database functions/relationships ko affect karega.
+teachers table par RLS enable ki gayi hai

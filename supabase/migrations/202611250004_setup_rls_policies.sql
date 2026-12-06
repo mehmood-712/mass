@@ -1,4 +1,3 @@
-
 -- MASS Migration 004
 -- Row Level Security, Permissions, Helper Functions and Auth Trigger
 
@@ -6,7 +5,8 @@
 -- 1. HELPER FUNCTIONS
 -- =====================================================
 
--- Check whether the logged-in user is a teacher.
+-- Check whether the logged-in user is an active teacher
+-- linked in the primary teachers table.
 CREATE OR REPLACE FUNCTION public.is_teacher()
 RETURNS BOOLEAN
 LANGUAGE SQL
@@ -16,9 +16,10 @@ SET search_path = ''
 AS $$
     SELECT EXISTS (
         SELECT 1
-        FROM public.profiles p
-        WHERE p.id = (SELECT auth.uid())
-          AND p.role = 'teacher'
+        FROM public.teachers t
+        WHERE t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
+          AND t.role = 'teacher'
     );
 $$;
 
@@ -38,11 +39,13 @@ AS $$
         FROM public.students s
         WHERE s.id = _student_id
           AND s.user_id = (SELECT auth.uid())
+          AND s.is_active = TRUE
     );
 $$;
 
 
--- Check whether the logged-in teacher is assigned to a class.
+-- Check whether the logged-in teacher is assigned as
+-- Class Teacher to a class.
 CREATE OR REPLACE FUNCTION public.is_teacher_of_class(
     _class_id UUID
 )
@@ -55,8 +58,11 @@ AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.classes c
+        JOIN public.teachers t
+          ON t.id = c.teacher_id
         WHERE c.id = _class_id
-          AND c.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
@@ -79,6 +85,7 @@ AS $$
           ON s.id = e.student_id
         WHERE e.class_id = _class_id
           AND s.user_id = (SELECT auth.uid())
+          AND s.is_active = TRUE
     );
 $$;
 
@@ -99,8 +106,11 @@ AS $$
         FROM public.enrollments e
         JOIN public.classes c
           ON c.id = e.class_id
+        JOIN public.teachers t
+          ON t.id = c.teacher_id
         WHERE e.id = _enrollment_id
-          AND c.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
@@ -124,8 +134,11 @@ AS $$
           ON e.id = a.enrollment_id
         JOIN public.classes c
           ON c.id = e.class_id
+        JOIN public.teachers t
+          ON t.id = c.teacher_id
         WHERE a.id = _attendance_id
-          AND c.teacher_id = (SELECT auth.uid())
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
           AND public.is_teacher()
     );
 $$;
@@ -255,7 +268,13 @@ FOR INSERT
 TO authenticated
 WITH CHECK (
     public.is_teacher()
-    AND teacher_id = (SELECT auth.uid())
+    AND EXISTS (
+        SELECT 1
+        FROM public.teachers t
+        WHERE t.id = teacher_id
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
+    )
 );
 
 
@@ -268,7 +287,13 @@ USING (
 )
 WITH CHECK (
     public.is_teacher()
-    AND teacher_id = (SELECT auth.uid())
+    AND EXISTS (
+        SELECT 1
+        FROM public.teachers t
+        WHERE t.id = teacher_id
+          AND t.user_id = (SELECT auth.uid())
+          AND t.is_active = TRUE
+    )
 );
 
 
@@ -295,7 +320,7 @@ USING (
 
 
 -- Student INSERT is restricted.
--- New student records must use admit_student().
+-- New student records must use admit_student() or CSV/admin import.
 
 CREATE POLICY "Teachers can update student records"
 ON public.students
@@ -332,7 +357,7 @@ USING (
 
 
 -- Enrollment INSERT is restricted.
--- New enrollments must use admit_student().
+-- New enrollments must use admit_student() or CSV/admin import.
 
 CREATE POLICY "Teachers can update enrollments"
 ON public.enrollments
@@ -350,9 +375,6 @@ WITH CHECK (
 -- 9. STUDENT ID COUNTERS POLICIES
 -- =====================================================
 
--- Sequence counters are accessed only through trusted
--- database functions, not directly by app users.
-
 CREATE POLICY "Teachers can view ID counters"
 ON public.student_id_counters
 FOR SELECT
@@ -360,8 +382,6 @@ TO authenticated
 USING (
     public.is_teacher()
 );
-
--- No direct INSERT, UPDATE or DELETE policies are created.
 
 
 -- =====================================================
@@ -430,7 +450,6 @@ USING (
 );
 
 
--- Student submits their own selfie.
 CREATE POLICY "Students can submit own attendance selfie"
 ON public.attendance
 FOR INSERT
@@ -457,7 +476,6 @@ WITH CHECK (
 );
 
 
--- Teacher creates an attendance record when needed.
 CREATE POLICY "Teachers can create assigned attendance"
 ON public.attendance
 FOR INSERT
@@ -468,7 +486,6 @@ WITH CHECK (
 );
 
 
--- Teacher reviews submitted attendance.
 CREATE POLICY "Teachers can review assigned attendance"
 ON public.attendance
 FOR UPDATE
@@ -483,7 +500,6 @@ WITH CHECK (
 );
 
 
--- Student can resubmit a rejected selfie.
 CREATE POLICY "Students can resubmit rejected attendance"
 ON public.attendance
 FOR UPDATE
@@ -588,9 +604,6 @@ WITH CHECK (
 );
 
 
--- No UPDATE or DELETE policies for correction history.
-
-
 -- =====================================================
 -- 14. REFERENCE PHOTO HISTORY POLICIES
 -- =====================================================
@@ -647,11 +660,6 @@ USING (
     public.is_teacher()
 );
 
--- OTP creation and updates are handled through
--- trusted database functions only.
-
--- Students and teachers cannot read OTP hashes directly.
-
 
 -- =====================================================
 -- 16. TABLE PERMISSIONS
@@ -666,9 +674,6 @@ GRANT SELECT, INSERT, UPDATE
 ON public.classes
 TO authenticated;
 
-
--- Student and enrollment INSERT is restricted.
--- New admissions must use admit_student().
 
 GRANT SELECT, UPDATE
 ON public.students
@@ -731,9 +736,6 @@ ON public.student_reference_photos
 TO authenticated;
 
 
--- Teachers can view OTP metadata only.
--- otp_hash is deliberately excluded.
-
 GRANT SELECT (
     id,
     student_id,
@@ -749,8 +751,10 @@ TO authenticated;
 
 -- =====================================================
 -- 17. AUTH SIGNUP TRIGGER FUNCTION
--- New Auth users receive the student role by default.
--- Teacher role must be assigned through trusted access.
+-- No default role is assigned automatically.
+-- If an active teacher record matches this email and is
+-- unlinked, link it and set role = 'teacher'; otherwise
+-- leave role = NULL until explicitly assigned/linked.
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -759,7 +763,52 @@ LANGUAGE PLPGSQL
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+    v_teacher_id UUID;
+    v_teacher_name TEXT;
+    v_role TEXT := NULL;
+    v_full_name TEXT;
 BEGIN
+    v_full_name := COALESCE(
+        NULLIF(
+            BTRIM(NEW.raw_user_meta_data ->> 'full_name'),
+            ''
+        ),
+        'New User'
+    );
+
+    -- Check if an unlinked active teacher record matches this email
+    -- (and user is not already a student).
+    IF NEW.email IS NOT NULL
+       AND to_regclass('public.teachers') IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1
+           FROM public.students s
+           WHERE s.user_id = NEW.id
+             AND s.is_active = TRUE
+       )
+    THEN
+        SELECT t.id, t.teacher_name
+        INTO v_teacher_id, v_teacher_name
+        FROM public.teachers t
+        WHERE LOWER(BTRIM(t.email)) = LOWER(BTRIM(NEW.email))
+          AND t.is_active = TRUE
+          AND t.user_id IS NULL
+        LIMIT 1;
+
+        IF v_teacher_id IS NOT NULL THEN
+            UPDATE public.teachers
+            SET user_id = NEW.id
+            WHERE id = v_teacher_id;
+
+            v_role := 'teacher';
+            v_full_name := COALESCE(
+                NULLIF(BTRIM(v_teacher_name), ''),
+                v_full_name
+            );
+        END IF;
+    END IF;
+
     INSERT INTO public.profiles (
         id,
         full_name,
@@ -768,15 +817,9 @@ BEGIN
     )
     VALUES (
         NEW.id,
-        COALESCE(
-            NULLIF(
-                BTRIM(NEW.raw_user_meta_data ->> 'full_name'),
-                ''
-            ),
-            'New User'
-        ),
+        v_full_name,
         NEW.email,
-        'student'
+        v_role
     )
     ON CONFLICT (id) DO NOTHING;
 

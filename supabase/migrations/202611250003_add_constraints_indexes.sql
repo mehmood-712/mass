@@ -1,4 +1,3 @@
-
 -- =====================================================
 -- MASS MIGRATION 003
 -- Constraints and Indexes
@@ -10,11 +9,17 @@
 -- 1. CLASSES
 -- =====================================================
 
-ALTER TABLE public.classes
-    ADD CONSTRAINT classes_teacher_id_fkey
-    FOREIGN KEY (teacher_id)
-    REFERENCES public.profiles(id)
-    ON DELETE RESTRICT;
+DO $$
+BEGIN
+    IF to_regclass('public.teachers') IS NOT NULL THEN
+        ALTER TABLE public.classes
+            ADD CONSTRAINT classes_teacher_id_fkey
+            FOREIGN KEY (teacher_id)
+            REFERENCES public.teachers(id)
+            ON DELETE RESTRICT;
+    END IF;
+END;
+$$;
 
 ALTER TABLE public.classes
     ADD CONSTRAINT classes_name_section_year_unique
@@ -47,7 +52,7 @@ ALTER TABLE public.students
 ALTER TABLE public.students
     ADD CONSTRAINT students_user_id_fkey
     FOREIGN KEY (user_id)
-    REFERENCES public.profiles(id)
+    REFERENCES auth.users(id)
     ON DELETE SET NULL;
 
 ALTER TABLE public.students
@@ -508,19 +513,16 @@ ON public.student_auth_otps (student_id, otp_type);
 FILE SUMMARY: Migration 003 — Constraints & Indexes
 
 Includes:
-1. Adds primary and foreign key relationships.
-2. Enforces unique student IDs and enrollment rules.
-3. Validates student admission details and DOB.
-4. Validates attendance session status and timestamps.
-5. Validates attendance and leave request statuses.
-6. Enforces leave review metadata consistency.
-7. Validates attendance correction records.
-8. Validates student reference photo records.
-9. Validates OTP expiry and usage timestamps.
-10. Adds supporting indexes for database queries.
+1. Links classes.teacher_id to public.teachers(id) when present.
+2. Links students.user_id to auth.users(id) ON DELETE SET NULL.
+3. Enforces unique student IDs and enrollment rules.
+4. Validates student admission details and DOB.
+5. Validates attendance session, attendance, leave,
+   correction, reference photo, and OTP rules.
+6. Adds supporting indexes.
 
 Purpose:
-Maintains database integrity, data consistency
-and query performance across MASS tables.
+Maintains referential integrity and validation rules
+anchored on primary domain tables.
 ====================================================
 */
