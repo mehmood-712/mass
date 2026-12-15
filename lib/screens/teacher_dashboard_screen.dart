@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/mock_attendance_data.dart';
+import '../features/auth/auth_provider.dart';
 import '../features/student/student_provider.dart';
 import '../features/attendance/attendance_provider.dart';
 import '../features/attendance/leave_provider.dart';
@@ -151,6 +152,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final attendanceProvider = context.watch<AttendanceProvider>();
     final leaveProvider = context.watch<LeaveProvider>();
 
+    final teacherName = context.watch<AuthProvider>().userName ?? 'Teacher';
+
+    debugPrint('DASHBOARD USER NAME: $teacherName');
+
     final attendanceRecords = attendanceProvider.attendanceRecords;
     final pendingLeaveRequests = leaveProvider.pendingLeaveRequests;
 
@@ -186,7 +191,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildWelcomeSection(context),
+              _buildWelcomeSection(context, teacherName),
 
               const SizedBox(height: 24),
 
@@ -336,7 +341,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     );
   }
 
-  Widget _buildWelcomeSection(BuildContext context) {
+  Widget _buildWelcomeSection(BuildContext context, String teacherName) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -360,7 +365,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  MockAttendanceData.teacherName,
+                  teacherName,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 20,

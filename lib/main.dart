@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'features/auth/auth_provider.dart';
 import 'features/student/student_provider.dart';
@@ -8,7 +9,14 @@ import 'features/attendance/leave_provider.dart';
 import 'screens/demo_menu_screen.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: 'https://axcbkxmkbzeeppsafclo.supabase.co',
+    anonKey: 'sb_publishable_cD0kFBjzSlcXutbdfYzkUQ_QfDk0AcI',
+  );
+
   runApp(
     MultiProvider(
       providers: [

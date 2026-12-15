@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/auth/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'teacher_dashboard_screen.dart';
+import 'student_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -28,6 +31,12 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -37,30 +46,129 @@ class _LoginScreenState extends State<LoginScreen> {
       _isLoading = true;
     });
 
-    await Future.delayed(const Duration(seconds: 1));
+    final supabase = Supabase.instance.client;
 
-    if (!mounted) return;
+    try {
+      // STUDENT LOGIN
+      if (_selectedRole == 'Student') {
+        final response = await supabase.functions.invoke(
+          'student-login',
+          body: {
+            'student_id': _identityController.text.trim(),
+            'password': _passwordController.text,
+          },
+        );
 
-    final identity = _identityController.text.trim();
+        final data = Map<String, dynamic>.from(response.data as Map);
 
-    final authProvider = context.read<AuthProvider>();
+        final accessToken = data['access_token'] as String?;
+        final refreshToken = data['refresh_token'] as String?;
+        final studentName = data['student_name'] as String?;
+        final permanentStudentId = data['permanent_student_id'] as String?;
+        final role = data['role'] as String?;
 
-    authProvider.login(
-      userId: identity,
-      userRole: _selectedRole.toLowerCase(),
-      userName: identity,
-    );
+        if (accessToken == null ||
+            refreshToken == null ||
+            studentName == null ||
+            permanentStudentId == null ||
+            role != 'student') {
+          throw Exception('Student login response is incomplete.');
+        }
 
-    setState(() {
-      _isLoading = false;
-    });
+        // Establish the Supabase Auth session.
+        await supabase.auth.setSession(refreshToken);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Demo login successful as $_selectedRole.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+        if (!mounted) return;
+
+        // Save student identity in the existing AuthProvider.
+        context.read<AuthProvider>().login(
+          userId: permanentStudentId,
+          userRole: role!,
+          userName: studentName,
+        );
+
+        // Open Student Dashboard.
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const StudentDashboardScreen()),
+          (route) => false,
+        );
+
+        return;
+      }
+
+      // TEACHER LOGIN - EXISTING IMPLEMENTATION
+      final authResponse = await supabase.auth.signInWithPassword(
+        email: _identityController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      final user = authResponse.user;
+
+      if (user == null) {
+        throw Exception('Authentication failed. Please try again.');
+      }
+
+      final profile = await supabase
+          .from('profiles')
+          .select('full_name, role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (profile == null) {
+        await supabase.auth.signOut();
+        throw Exception('Teacher profile not found.');
+      }
+
+      final role = (profile['role'] as String?)?.toLowerCase();
+
+      if (role != 'teacher') {
+        await supabase.auth.signOut();
+        throw Exception('This account is not authorized as a teacher.');
+      }
+
+      final fullName = profile['full_name'] as String;
+
+      debugPrint('LOGIN USER ID: ${user.id}');
+      debugPrint('LOGIN PROFILE NAME: $fullName');
+      debugPrint('LOGIN PROFILE ROLE: $role');
+
+      if (!mounted) return;
+
+      context.read<AuthProvider>().login(
+        userId: user.id,
+        userRole: role!,
+        userName: fullName,
+      );
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()),
+        (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+    } on PostgrestException catch (error) {
+      if (mounted) {
+        _showMessage('Profile verification failed: ${error.message}');
+      }
+    } on FunctionException catch (error) {
+      if (mounted) {
+        _showMessage('Student login failed: ${error.details}');
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -82,7 +190,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     const SizedBox(height: 12),
 
-                    // MASS logo and branding.
                     Center(
                       child: Container(
                         width: 76,
@@ -130,7 +237,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 24),
 
-                    // Role selection.
                     Text(
                       'Login as',
                       style: Theme.of(context).textTheme.titleSmall
@@ -167,7 +273,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 24),
 
-                    // Identity field.
                     Text(
                       isTeacher ? 'Email Address' : 'Student ID / Roll Number',
                       style: Theme.of(context).textTheme.titleSmall
@@ -211,7 +316,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 18),
 
-                    // Password field.
                     Text(
                       'Password',
                       style: Theme.of(context).textTheme.titleSmall
@@ -260,13 +364,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Please contact your school administrator '
-                                'for password assistance.',
-                              ),
-                            ),
+                          _showMessage(
+                            'Please contact your school administrator '
+                            'for password assistance.',
                           );
                         },
                         child: const Text('Forgot Password?'),
