@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/app_drawer.dart';
 import '../data/mock_attendance_data.dart';
 import '../features/auth/auth_provider.dart';
 import '../features/student/student_provider.dart';
@@ -171,6 +172,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.background,
+      drawer: const AppDrawer(),
       appBar: AppBar(
         title: const Text('Teacher Dashboard'),
         actions: [

@@ -96,6 +96,19 @@ class MockAttendanceData {
   // ==========================================
 
   static const List<MassStudent> students = [
+    // Original Supabase student: Hamza Yousaf
+    MassStudent(
+      id: '03a12210-06e6-4a26-8cfd-6ca5505b22f6',
+      name: 'Hamza Yousaf',
+      fatherName: 'Yousaf Ali',
+      rollNumber: '01',
+      className: 'Class 1',
+      section: 'General',
+      studentId: 'MASS-01-01-2025-001',
+      initials: 'HY',
+    ),
+
+    // Existing demo students
     MassStudent(
       id: 'ST001',
       name: 'Ali Hassan',
@@ -163,6 +176,12 @@ class MockAttendanceData {
   // ==========================================
 
   static const List<MassClass> classes = [
+    MassClass(
+      id: 'CLS01',
+      name: 'Class 1',
+      section: 'General',
+      totalStudents: 1,
+    ),
     MassClass(
       id: 'CLS05',
       name: 'Class 5',

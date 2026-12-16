@@ -38,17 +38,26 @@ class StudentDashboardScreen extends StatelessWidget {
       );
     }
 
+    // Student identity from AuthProvider.
     final identity = authProvider.userId?.trim().toLowerCase();
+    final userName = authProvider.userName?.trim().toLowerCase();
 
     MassStudent? matchedStudent;
 
-    if (identity != null && identity.isNotEmpty) {
-      for (final currentStudent in students) {
-        if (currentStudent.studentId.toLowerCase() == identity ||
-            currentStudent.rollNumber.toLowerCase() == identity) {
-          matchedStudent = currentStudent;
-          break;
-        }
+    // Match using Student ID, Roll Number, or Student Name.
+    for (final currentStudent in students) {
+      final studentId = currentStudent.studentId.trim().toLowerCase();
+      final rollNumber = currentStudent.rollNumber.trim().toLowerCase();
+      final studentName = currentStudent.name.trim().toLowerCase();
+
+      if ((identity != null &&
+              identity.isNotEmpty &&
+              (studentId == identity || rollNumber == identity)) ||
+          (userName != null &&
+              userName.isNotEmpty &&
+              studentName == userName)) {
+        matchedStudent = currentStudent;
+        break;
       }
     }
 
