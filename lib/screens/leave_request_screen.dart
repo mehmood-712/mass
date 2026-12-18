@@ -130,7 +130,10 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       return Scaffold(
         backgroundColor: AppTheme.background,
         appBar: AppBar(
-          title: const Text('Leave Request'),
+          title: const Text(
+            'Leave Request',
+            style: TextStyle(color: Colors.white),
+          ),
           backgroundColor: AppTheme.imperialBlue,
           foregroundColor: Colors.white,
         ),
@@ -151,7 +154,10 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: const Text('Leave Request'),
+        title: const Text(
+          'Leave Request',
+          style: TextStyle(color: Colors.white),
+        ),
         backgroundColor: AppTheme.imperialBlue,
         foregroundColor: Colors.white,
         elevation: 0,

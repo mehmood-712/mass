@@ -188,8 +188,22 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                        },
+                        icon: const Icon(
+                          Icons.arrow_back_rounded,
+                          color: Color(0xFF002366),
+                          size: 28,
+                        ),
+                        tooltip: 'Back to Welcome Screen',
+                      ),
+                    ),
 
+                    const SizedBox(height: 12),
                     Center(
                       child: Container(
                         width: 76,

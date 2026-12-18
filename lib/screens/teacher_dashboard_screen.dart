@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import 'mark_attendance_screen.dart';
 import 'attendance_records_screen.dart';
+import 'manage_students_screen.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -469,11 +470,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           icon: Icons.groups_outlined,
           color: AppTheme.onDuty,
           onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Manage Students screen is not available yet.'),
-              ),
-            );
+            _openScreen(context, const ManageStudentsScreen());
           },
         ),
         _quickAction(
@@ -657,3 +654,5 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     return '$day/$month/${date.year}';
   }
 }
+
+// todo: Manage Students screen is not implemented yet. It will be connected in future updates.

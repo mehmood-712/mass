@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'student_profile_screen.dart';
+import '../widgets/app_drawer.dart';
 import '../data/mock_attendance_data.dart';
 import '../features/auth/auth_provider.dart';
 import '../features/student/student_provider.dart';
@@ -103,6 +105,7 @@ class StudentDashboardScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.background,
+      drawer: const AppDrawer(),
       appBar: AppBar(
         title: const Text('Student Dashboard'),
         actions: [
@@ -374,7 +377,7 @@ class StudentDashboardScreen extends StatelessWidget {
                 subtitle: 'View personal information',
                 icon: Icons.person_outline_rounded,
                 color: AppTheme.onDuty,
-                onTap: () => _showComingSoon(context, 'Student Profile'),
+                onTap: () => _openScreen(context, const StudentProfileScreen()),
               ),
             ),
           ],
@@ -513,3 +516,5 @@ class StudentDashboardScreen extends StatelessWidget {
     return '$day/$month/${date.year}';
   }
 }
+
+// todo: My Profile screen is not implemented yet. It will be connected in future updates.
