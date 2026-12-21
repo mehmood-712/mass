@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/auth/auth_provider.dart';
 import '../theme/app_theme.dart';
@@ -36,14 +37,14 @@ class AppDrawer extends StatelessWidget {
                   context,
                   icon: Icons.home_rounded,
                   title: 'Demo Menu',
-                  screen: DemoMenuScreen(),
+                  screen: const DemoMenuScreen(),
                 ),
 
                 _buildMenuItem(
                   context,
                   icon: Icons.login_rounded,
                   title: 'Login',
-                  screen: LoginScreen(),
+                  screen: LoginScreen(role: authProvider.userRole ?? 'Teacher'),
                 ),
 
                 const Divider(),
@@ -52,21 +53,21 @@ class AppDrawer extends StatelessWidget {
                   context,
                   icon: Icons.dashboard_rounded,
                   title: 'Teacher Dashboard',
-                  screen: TeacherDashboardScreen(),
+                  screen: const TeacherDashboardScreen(),
                 ),
 
                 _buildMenuItem(
                   context,
                   icon: Icons.fact_check_rounded,
                   title: 'Mark Attendance',
-                  screen: MarkAttendanceScreen(),
+                  screen: const MarkAttendanceScreen(),
                 ),
 
                 _buildMenuItem(
                   context,
                   icon: Icons.calendar_month_rounded,
                   title: 'Attendance Records',
-                  screen: AttendanceRecordsScreen(),
+                  screen: const AttendanceRecordsScreen(),
                 ),
 
                 const Divider(),
@@ -75,21 +76,21 @@ class AppDrawer extends StatelessWidget {
                   context,
                   icon: Icons.school_rounded,
                   title: 'Student Dashboard',
-                  screen: StudentDashboardScreen(),
+                  screen: const StudentDashboardScreen(),
                 ),
 
                 _buildMenuItem(
                   context,
                   icon: Icons.event_note_rounded,
                   title: 'Leave Request',
-                  screen: LeaveRequestScreen(),
+                  screen: const LeaveRequestScreen(),
                 ),
 
                 _buildMenuItem(
                   context,
                   icon: Icons.camera_alt_rounded,
                   title: 'Student Selfie Attendance',
-                  screen: StudentSelfieAttendanceScreen(),
+                  screen: const StudentSelfieAttendanceScreen(),
                 ),
               ],
             ),
@@ -150,7 +151,6 @@ class AppDrawer extends StatelessWidget {
       ),
       onTap: () {
         Navigator.pop(context);
-
         Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
       },
     );
@@ -163,13 +163,36 @@ class AppDrawer extends StatelessWidget {
         'Logout',
         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
-      onTap: () {
-        authProvider.logout();
+      onTap: () async {
+        final currentRole = authProvider.userRole;
 
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => LoginScreen()),
-        );
+        if (currentRole == null || currentRole.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Unable to identify logged-in user role.'),
+            ),
+          );
+          return;
+        }
+
+        try {
+          await Supabase.instance.client.auth.signOut();
+
+          if (!context.mounted) return;
+
+          authProvider.logout();
+
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => LoginScreen(role: currentRole)),
+            (route) => false,
+          );
+        } catch (error) {
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Logout failed: $error')));
+        }
       },
     );
   }

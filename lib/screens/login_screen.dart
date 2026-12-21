@@ -1,3 +1,5 @@
+import 'demo_menu_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,7 +11,9 @@ import 'teacher_dashboard_screen.dart';
 import 'student_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String role;
+
+  const LoginScreen({super.key, required this.role});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -20,9 +24,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _identityController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  String _selectedRole = 'Teacher';
   bool _obscurePassword = true;
   bool _isLoading = false;
+
+  bool get isStudent => widget.role.toLowerCase() == 'student';
 
   @override
   void dispose() {
@@ -38,19 +43,15 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     final supabase = Supabase.instance.client;
 
     try {
       // STUDENT LOGIN
-      if (_selectedRole == 'Student') {
+      if (isStudent) {
         final response = await supabase.functions.invoke(
           'student-login',
           body: {
@@ -61,33 +62,29 @@ class _LoginScreenState extends State<LoginScreen> {
 
         final data = Map<String, dynamic>.from(response.data as Map);
 
-        final accessToken = data['access_token'] as String?;
         final refreshToken = data['refresh_token'] as String?;
         final studentName = data['student_name'] as String?;
         final permanentStudentId = data['permanent_student_id'] as String?;
         final role = data['role'] as String?;
 
-        if (accessToken == null ||
-            refreshToken == null ||
+        if (refreshToken == null ||
             studentName == null ||
             permanentStudentId == null ||
-            role != 'student') {
-          throw Exception('Student login response is incomplete.');
+            role == null ||
+            role.toLowerCase() != 'student') {
+          throw Exception('Invalid student login response.');
         }
 
-        // Establish the Supabase Auth session.
         await supabase.auth.setSession(refreshToken);
 
         if (!mounted) return;
 
-        // Save student identity in the existing AuthProvider.
         context.read<AuthProvider>().login(
           userId: permanentStudentId,
-          userRole: role!,
+          userRole: role,
           userName: studentName,
         );
 
-        // Open Student Dashboard.
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const StudentDashboardScreen()),
@@ -97,7 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      // TEACHER LOGIN - EXISTING IMPLEMENTATION
+      // ADMIN AND TEACHER LOGIN
       final authResponse = await supabase.auth.signInWithPassword(
         email: _identityController.text.trim(),
         password: _passwordController.text,
@@ -106,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final user = authResponse.user;
 
       if (user == null) {
-        throw Exception('Authentication failed. Please try again.');
+        throw Exception('Authentication failed.');
       }
 
       final profile = await supabase
@@ -117,39 +114,45 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (profile == null) {
         await supabase.auth.signOut();
-        throw Exception('Teacher profile not found.');
+        throw Exception('User profile not found.');
       }
 
-      final role = (profile['role'] as String?)?.toLowerCase();
+      final actualRole = (profile['role'] as String?)?.toLowerCase();
+      final expectedRole = widget.role.toLowerCase();
 
-      if (role != 'teacher') {
+      if (actualRole != expectedRole) {
         await supabase.auth.signOut();
-        throw Exception('This account is not authorized as a teacher.');
+        throw Exception('This account is not authorized as ${widget.role}.');
       }
 
-      final fullName = profile['full_name'] as String;
-
-      debugPrint('LOGIN USER ID: ${user.id}');
-      debugPrint('LOGIN PROFILE NAME: $fullName');
-      debugPrint('LOGIN PROFILE ROLE: $role');
+      final fullName = profile['full_name'] as String? ?? 'User';
 
       if (!mounted) return;
 
       context.read<AuthProvider>().login(
         userId: user.id,
-        userRole: role!,
+        userRole: actualRole!,
         userName: fullName,
       );
 
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()),
-        (route) => false,
-      );
-    } on AuthException catch (error) {
-      if (mounted) {
-        _showMessage(error.message);
+      // ADMIN LOGIN
+      if (actualRole == 'admin') {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const _AdminLoginSuccessScreen()),
+          (route) => false,
+        );
       }
+      // TEACHER LOGIN
+      else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()),
+          (route) => false,
+        );
+      }
+    } on AuthException catch (error) {
+      if (mounted) _showMessage(error.message);
     } on PostgrestException catch (error) {
       if (mounted) {
         _showMessage('Profile verification failed: ${error.message}');
@@ -164,23 +167,23 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isTeacher = _selectedRole == 'Teacher';
+    final identityLabel = isStudent
+        ? 'Student ID / Roll Number'
+        : 'Email Address';
 
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 25),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Form(
@@ -191,29 +194,40 @@ class _LoginScreenState extends State<LoginScreen> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: IconButton(
+                        //onPressed: () => Navigator.pop(context),
                         onPressed: () {
-                          Navigator.pop(context);
+                          Navigator.pushAndRemoveUntil(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const DemoMenuScreen(),
+                            ),
+                            (route) => false,
+                          );
                         },
                         icon: const Icon(
                           Icons.arrow_back_rounded,
                           color: Color(0xFF002366),
                           size: 28,
                         ),
-                        tooltip: 'Back to Welcome Screen',
                       ),
                     ),
 
                     const SizedBox(height: 12),
+
                     Center(
                       child: Container(
                         width: 76,
                         height: 76,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF002366),
+                          color: AppTheme.primary,
                           borderRadius: BorderRadius.circular(22),
                         ),
-                        child: const Icon(
-                          Icons.school_rounded,
+                        child: Icon(
+                          isStudent
+                              ? Icons.school_rounded
+                              : widget.role.toLowerCase() == 'admin'
+                              ? Icons.admin_panel_settings_rounded
+                              : Icons.person_rounded,
                           color: Colors.white,
                           size: 42,
                         ),
@@ -226,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       'MASS',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Color(0xFF002366),
+                        color: AppTheme.primary,
                         fontSize: 30,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 2,
@@ -244,51 +258,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 36),
 
-                    const SectionHeader(
-                      title: 'Welcome Back',
+                    SectionHeader(
+                      title: '${widget.role} Login',
                       subtitle: 'Sign in to continue to your account',
                     ),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 28),
 
                     Text(
-                      'Login as',
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildRoleButton(
-                              role: 'Teacher',
-                              icon: Icons.person_rounded,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _buildRoleButton(
-                              role: 'Student',
-                              icon: Icons.school_rounded,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    Text(
-                      isTeacher ? 'Email Address' : 'Student ID / Roll Number',
+                      identityLabel,
                       style: Theme.of(context).textTheme.titleSmall
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
@@ -297,28 +275,26 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     TextFormField(
                       controller: _identityController,
-                      keyboardType: isTeacher
-                          ? TextInputType.emailAddress
-                          : TextInputType.text,
+                      keyboardType: isStudent
+                          ? TextInputType.text
+                          : TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        hintText: isTeacher
-                            ? 'Enter your email address'
-                            : 'Enter your Student ID or roll number',
+                        hintText: isStudent
+                            ? 'Enter your Student ID'
+                            : 'Enter your email address',
                         prefixIcon: Icon(
-                          isTeacher
-                              ? Icons.email_outlined
-                              : Icons.badge_outlined,
+                          isStudent
+                              ? Icons.badge_outlined
+                              : Icons.email_outlined,
                         ),
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
-                          return isTeacher
-                              ? 'Please enter your email address'
-                              : 'Please enter your Student ID or roll number';
+                          return 'Please enter $identityLabel';
                         }
 
-                        if (isTeacher &&
+                        if (!isStudent &&
                             !RegExp(r'^[^@]+@[^@]+\.[^@]+$')
                                 .hasMatch(value.trim())) {
                           return 'Please enter a valid email address';
@@ -328,7 +304,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       },
                     ),
 
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
 
                     Text(
                       'Password',
@@ -387,42 +363,36 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
 
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
 
                     PrimaryButton(
-                      label: 'Login',
+                      label: 'Login as ${widget.role}',
                       icon: Icons.login_rounded,
                       isLoading: _isLoading,
                       onPressed: _login,
                     ),
 
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 30),
 
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: Colors.grey.shade300)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'SECURE ATTENDANCE SYSTEM',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: AppTheme.textSecondary,
-                                  letterSpacing: 0.8,
-                                ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: Colors.grey.shade300)),
-                      ],
+                    const Text(
+                      'SECURE ATTENDANCE SYSTEM',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11,
+                        letterSpacing: 1,
+                      ),
                     ),
 
                     const SizedBox(height: 18),
 
-                    Text(
+                    const Text(
                       'MASS Public School',
                       textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: AppTheme.textSecondary),
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -433,38 +403,97 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+}
 
-  Widget _buildRoleButton({required String role, required IconData icon}) {
-    final isSelected = _selectedRole == role;
+// Temporary screen until AdminDashboardScreen is implemented.
+class _AdminLoginSuccessScreen extends StatelessWidget {
+  const _AdminLoginSuccessScreen();
 
-    return Material(
-      color: isSelected ? const Color(0xFF002366) : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          setState(() {
-            _selectedRole = role;
-            _identityController.clear();
-          });
-        },
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      appBar: AppBar(
+        title: const Text('MASS Admin'),
+        backgroundColor: AppTheme.primary,
+        foregroundColor: Colors.white,
+        automaticallyImplyLeading: false,
+      ),
+      body: Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isSelected ? Colors.white : AppTheme.textSecondary,
+              const Icon(
+                Icons.verified_user_rounded,
+                color: AppTheme.primary,
+                size: 65,
               ),
-              const SizedBox(width: 8),
-              Text(
-                role,
+
+              const SizedBox(height: 18),
+
+              const Text(
+                'Admin Login Successful',
                 style: TextStyle(
-                  color: isSelected ? Colors.white : AppTheme.textSecondary,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
                 ),
+              ),
+
+              const SizedBox(height: 10),
+
+              const Text(
+                'Your Admin account is authenticated. '
+                'The Admin Dashboard will be added next.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.textSecondary),
+              ),
+
+              const SizedBox(height: 25),
+
+              ElevatedButton.icon(
+                // onPressed: () async {
+                //   await Supabase.instance.client.auth.signOut();
+
+                //   if (!context.mounted) return;
+
+                //   context.read<AuthProvider>().logout();
+
+                //   Navigator.pushNamedAndRemoveUntil(
+                //     context,
+                //     '/',
+                //     (route) => false,
+                //   );
+                // },
+                // ------------------------------------------------------------------
+                onPressed: () async {
+                  try {
+                    await Supabase.instance.client.auth.signOut();
+
+                    if (!context.mounted) return;
+
+                    context.read<AuthProvider>().logout();
+
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const LoginScreen(role: 'Admin'),
+                      ),
+                      (route) => false,
+                    );
+                  } catch (error) {
+                    if (!context.mounted) return;
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Logout failed: $error')),
+                    );
+                  }
+                },
+                // ------------------------------------------------------------------
+                icon: const Icon(Icons.logout),
+                label: const Text('Logout'),
               ),
             ],
           ),
