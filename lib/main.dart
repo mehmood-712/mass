@@ -7,15 +7,21 @@ import 'features/student/student_provider.dart';
 import 'features/attendance/attendance_provider.dart';
 import 'features/attendance/leave_provider.dart';
 import 'screens/demo_menu_screen.dart';
+import 'screens/login_screen.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Supabase.initialize(
-    url: 'https://axcbkxmkbzeeppsafclo.supabase.co',
-    anonKey: 'sb_publishable_cD0kFBjzSlcXutbdfYzkUQ_QfDk0AcI',
-  );
+  try {
+    // Supabase initialization with error handling
+    await Supabase.initialize(
+      url: 'https://axcbkxmkbzeeppsafclo.supabase.co',
+      anonKey: 'sb_publishable_cD0kFBjzSlcXutbdfYzkUQ_QfDk0AcI',
+    );
+  } catch (e) {
+    debugPrint('Error initializing Supabase: $e');
+  }
 
   runApp(
     MultiProvider(
@@ -39,7 +45,7 @@ class MassDemoApp extends StatelessWidget {
       title: 'MASS Attendance System',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const DemoMenuScreen(),
+      // home: const StartupScreen(), // Show StartupScreen initially
     );
   }
 }
