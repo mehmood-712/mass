@@ -2,6 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'add_teacher_screen.dart';
+import 'mark_attendance_screen.dart';
+import 'add_student_screen.dart';
+import 'admin_manage_teachers_screen.dart';
+import 'admin_manage_classes_screen.dart';
+import 'admin_manage_allocations_screen.dart';
+import 'admin_approvals_screen.dart';
+import 'mark_attendance_screen.dart';
+import 'add_student_screen.dart';
 import '../widgets/app_drawer.dart';
 import '../data/mock_attendance_data.dart';
 import '../features/auth/auth_provider.dart';
@@ -320,8 +329,43 @@ class AdminDashboardScreen extends StatelessWidget {
 
         return _QuickActionCard(
           action: action,
+
           onTap: () {
-            _showMessage(context, '${action.title} screen coming soon.');
+            if (action.title == 'Add Student') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AddStudentScreen()),
+              );
+            } else if (action.title == 'Add Teacher') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AddTeacherScreen()),
+              );
+            } else if (action.title == 'Create Class') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AdminManageClassesScreen(),
+                ),
+              );
+            } else if (action.title == 'Manage Allocations') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AdminManageAllocationsScreen(),
+                ),
+              );
+            } else if (action.title == 'Mark Attendance') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MarkAttendanceScreen()),
+              );
+            } else if (action.title == 'Review Requests') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AdminApprovalsScreen()),
+              );
+            }
           },
         );
       },
