@@ -654,5 +654,3 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     return '$day/$month/${date.year}';
   }
 }
-
-// todo: Manage Students screen is not implemented yet. It will be connected in future updates.

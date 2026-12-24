@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'admin_dashboard_screen.dart';
 import '../features/auth/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -139,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (actualRole == 'admin') {
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const _AdminLoginSuccessScreen()),
+          MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
           (route) => false,
         );
       }

@@ -517,4 +517,4 @@ class StudentDashboardScreen extends StatelessWidget {
   }
 }
 
-// todo: My Profile screen is not implemented yet. It will be connected in future updates.
+// ---------------------------- ends here ----------------------------

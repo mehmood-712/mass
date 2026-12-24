@@ -45,7 +45,7 @@ class MassDemoApp extends StatelessWidget {
       title: 'MASS Attendance System',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      // home: const StartupScreen(), // Show StartupScreen initially
+      home: const DemoMenuScreen(), // Keep DemoMenuScreen as the initial screen
     );
   }
 }
