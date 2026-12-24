@@ -365,6 +365,13 @@ class AdminDashboardScreen extends StatelessWidget {
                 context,
                 MaterialPageRoute(builder: (_) => const AdminApprovalsScreen()),
               );
+            } else if (action.title == 'Create Class') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const AdminManageClassesScreen(),
+                ),
+              );
             }
           },
         );
