@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../widgets/common_widgets.dart'; // For reusable widgets
-import '../theme/app_theme.dart'; // For consistent styling
+import '../../widgets/common_widgets.dart'; // For reusable widgets
+import '../../theme/app_theme.dart'; // For consistent styling
 
 class AdminProfileScreen extends StatelessWidget {
   const AdminProfileScreen({super.key});

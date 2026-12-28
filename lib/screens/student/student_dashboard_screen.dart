@@ -1,30 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/app_drawer.dart';
+import '../../widgets/common_widgets.dart';
+
+import '../../data/mock_attendance_data.dart';
+
+import '../../features/auth/auth_provider.dart';
+import '../../features/student/student_provider.dart';
+import '../../features/attendance/attendance_provider.dart';
+
+import '../../theme/app_theme.dart';
+
 import 'student_profile_screen.dart';
-import '../widgets/app_drawer.dart';
-import '../data/mock_attendance_data.dart';
-import '../features/auth/auth_provider.dart';
-import '../features/student/student_provider.dart';
-import '../features/attendance/attendance_provider.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
-import 'attendance_records_screen.dart';
-import 'leave_request_screen.dart';
 import 'student_selfie_attendance_screen.dart';
+
+import '../teacher/attendance_records_screen.dart';
+import '../leave_request_screen.dart';
 
 class StudentDashboardScreen extends StatelessWidget {
   const StudentDashboardScreen({super.key});
+
+  static const Color primaryColor = Color(0xFF002366);
+  static const Color secondaryColor = Color(0xFF0A1D56);
+
+  // ============================================================
+  // NAVIGATION
+  // ============================================================
 
   void _openScreen(BuildContext context, Widget screen) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
-  void _showComingSoon(BuildContext context, String feature) {
+  void _showNotifications(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$feature screen will be connected soon.')),
+      const SnackBar(
+        content: Text('No new notifications.'),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
+
+  // ============================================================
+  // BUILD
+  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -32,54 +51,57 @@ class StudentDashboardScreen extends StatelessWidget {
     final attendanceProvider = context.watch<AttendanceProvider>();
     final authProvider = context.watch<AuthProvider>();
 
+    // No student data available.
     if (students.isEmpty) {
-      return Scaffold(
-        backgroundColor: AppTheme.background,
-        appBar: AppBar(title: const Text('Student Dashboard')),
-        body: const Center(child: Text('No student information available.')),
+      return _buildUnavailableScreen(
+        title: 'No Student Information',
+        message: 'Student information is currently unavailable.',
+        icon: Icons.person_search_outlined,
       );
     }
 
-    // Student identity from AuthProvider.
+    // ==========================================================
+    // STUDENT IDENTITY MATCHING
+    // ==========================================================
+
     final identity = authProvider.userId?.trim().toLowerCase();
     final userName = authProvider.userName?.trim().toLowerCase();
 
     MassStudent? matchedStudent;
 
-    // Match using Student ID, Roll Number, or Student Name.
     for (final currentStudent in students) {
       final studentId = currentStudent.studentId.trim().toLowerCase();
       final rollNumber = currentStudent.rollNumber.trim().toLowerCase();
       final studentName = currentStudent.name.trim().toLowerCase();
 
-      if ((identity != null &&
-              identity.isNotEmpty &&
-              (studentId == identity || rollNumber == identity)) ||
-          (userName != null &&
-              userName.isNotEmpty &&
-              studentName == userName)) {
+      final matchesIdentity =
+          identity != null &&
+          identity.isNotEmpty &&
+          (studentId == identity || rollNumber == identity);
+
+      final matchesName =
+          userName != null && userName.isNotEmpty && studentName == userName;
+
+      if (matchesIdentity || matchesName) {
         matchedStudent = currentStudent;
         break;
       }
     }
 
+    // Account not matched.
     if (matchedStudent == null) {
-      return Scaffold(
-        backgroundColor: AppTheme.background,
-        appBar: AppBar(title: const Text('Student Dashboard')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Student account could not be matched. Please log in again.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
+      return _buildUnavailableScreen(
+        title: 'Account Not Matched',
+        message: 'Student account could not be matched. Please log in again.',
+        icon: Icons.person_off_outlined,
       );
     }
 
     final student = matchedStudent;
+
+    // ==========================================================
+    // ATTENDANCE CALCULATIONS
+    // ==========================================================
 
     final records =
         attendanceProvider.getRecordsByStudent(student.studentId).toList()
@@ -103,76 +125,79 @@ class StudentDashboardScreen extends StatelessWidget {
         ? 0.0
         : (presentCount / totalRecords) * 100;
 
+    // ==========================================================
+    // MAIN DASHBOARD
+    // ==========================================================
+
     return Scaffold(
       backgroundColor: AppTheme.background,
+
       drawer: const AppDrawer(),
+
       appBar: AppBar(
-        title: const Text('Student Dashboard'),
+        backgroundColor: primaryColor,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: const Text(
+          'Student Dashboard',
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+        ),
         actions: [
           IconButton(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('No new notifications.')),
-              );
-            },
+            tooltip: 'Notifications',
+            onPressed: () => _showNotifications(context),
             icon: const Icon(Icons.notifications_outlined),
           ),
           const SizedBox(width: 8),
         ],
       ),
+
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Welcome
               _buildWelcomeCard(student),
+
               const SizedBox(height: 24),
+
+              // Attendance heading
               const SectionHeader(
                 title: 'My Attendance',
                 subtitle: 'Your attendance performance',
               ),
+
               const SizedBox(height: 14),
+
+              // Attendance percentage
               _buildAttendancePercentage(percentage),
+
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: SummaryCard(
-                      title: 'Present',
-                      value: '$presentCount',
-                      icon: Icons.check_circle_outline_rounded,
-                      color: AppTheme.present,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SummaryCard(
-                      title: 'Absent',
-                      value: '$absentCount',
-                      icon: Icons.cancel_outlined,
-                      color: AppTheme.absent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SummaryCard(
-                      title: 'Leave',
-                      value: '$leaveCount',
-                      icon: Icons.event_busy_outlined,
-                      color: AppTheme.leave,
-                    ),
-                  ),
-                ],
+
+              // Attendance summary
+              _buildSummaryGrid(
+                presentCount: presentCount,
+                absentCount: absentCount,
+                leaveCount: leaveCount,
               ),
+
               const SizedBox(height: 24),
+
+              // Quick actions
               const SectionHeader(
                 title: 'Quick Actions',
                 subtitle: 'Manage your attendance activities',
               ),
+
               const SizedBox(height: 14),
+
               _buildQuickActions(context, student),
+
               const SizedBox(height: 24),
+
+              // Recent attendance
               SectionHeader(
                 title: 'Recent Attendance',
                 subtitle: 'Your latest attendance records',
@@ -186,7 +211,9 @@ class StudentDashboardScreen extends StatelessWidget {
                   child: const Text('View All'),
                 ),
               ),
+
               const SizedBox(height: 12),
+
               if (records.isEmpty)
                 const EmptyState(
                   title: 'No Attendance Yet',
@@ -196,9 +223,15 @@ class StudentDashboardScreen extends StatelessWidget {
                 ...records
                     .take(5)
                     .map((record) => _buildAttendanceRecord(record)),
+
               const SizedBox(height: 24),
+
+              // Student information
               _buildStudentInformation(student),
+
               const SizedBox(height: 24),
+
+              _buildFooter(),
             ],
           ),
         ),
@@ -206,17 +239,96 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
+  // ============================================================
+  // UNAVAILABLE / ERROR STATE
+  // APP DRAWER REMAINS ACCESSIBLE
+  // ============================================================
+
+  Widget _buildUnavailableScreen({
+    required String title,
+    required String message,
+    required IconData icon,
+  }) {
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      drawer: const AppDrawer(),
+      appBar: AppBar(
+        backgroundColor: primaryColor,
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Student Dashboard',
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+        ),
+        actions: [const SizedBox(width: 8)],
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 55, color: primaryColor),
+
+                const SizedBox(height: 16),
+
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: primaryColor,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // WELCOME CARD
+  // ============================================================
+
   Widget _buildWelcomeCard(MassStudent student) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF002366), Color(0xFF0A1D56)],
+          colors: [primaryColor, secondaryColor],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: primaryColor.withValues(alpha: 0.16),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -225,24 +337,32 @@ class StudentDashboardScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Welcome back,',
+                  'Welcome Back,',
                   style: TextStyle(color: Colors.white70, fontSize: 14),
                 ),
-                const SizedBox(height: 6),
+
+                const SizedBox(height: 7),
+
                 Text(
                   student.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 8),
+
+                const SizedBox(height: 9),
+
                 Text(
                   '${student.className} • Section ${student.section}',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
+
                 const SizedBox(height: 5),
+
                 Text(
                   'Roll No: ${student.rollNumber}',
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
@@ -250,6 +370,9 @@ class StudentDashboardScreen extends StatelessWidget {
               ],
             ),
           ),
+
+          const SizedBox(width: 12),
+
           CircleAvatar(
             radius: 30,
             backgroundColor: Colors.white.withValues(alpha: 0.15),
@@ -267,8 +390,97 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
+  // ============================================================
+  // ATTENDANCE SUMMARY GRID
+  // ============================================================
+
+  Widget _buildSummaryGrid({
+    required int presentCount,
+    required int absentCount,
+    required int leaveCount,
+  }) {
+    final items = [
+      _SummaryItem(
+        title: 'Present',
+        value: '$presentCount',
+        icon: Icons.check_circle_outline_rounded,
+        color: AppTheme.present,
+      ),
+      _SummaryItem(
+        title: 'Absent',
+        value: '$absentCount',
+        icon: Icons.cancel_outlined,
+        color: AppTheme.absent,
+      ),
+      _SummaryItem(
+        title: 'Leave',
+        value: '$leaveCount',
+        icon: Icons.event_busy_outlined,
+        color: AppTheme.leave,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final spacing = 10.0;
+        final itemWidth = (constraints.maxWidth - (spacing * 2)) / 3;
+
+        return Row(
+          children: [
+            for (int i = 0; i < items.length; i++) ...[
+              SizedBox(width: itemWidth, child: _buildSummaryCard(items[i])),
+              if (i != items.length - 1) SizedBox(width: spacing),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSummaryCard(_SummaryItem item) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.divider),
+      ),
+      child: Column(
+        children: [
+          Icon(item.icon, color: item.color, size: 24),
+
+          const SizedBox(height: 8),
+
+          Text(
+            item.value,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.primary,
+            ),
+          ),
+
+          const SizedBox(height: 4),
+
+          Text(
+            item.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // ATTENDANCE PERCENTAGE
+  // ============================================================
+
   Widget _buildAttendancePercentage(double percentage) {
     return Card(
+      elevation: 1,
+      color: Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Row(
@@ -288,6 +500,7 @@ class StudentDashboardScreen extends StatelessWidget {
                       AppTheme.primary,
                     ),
                   ),
+
                   Center(
                     child: Text(
                       '${percentage.toStringAsFixed(0)}%',
@@ -301,7 +514,9 @@ class StudentDashboardScreen extends StatelessWidget {
                 ],
               ),
             ),
+
             const SizedBox(width: 20),
+
             const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -310,7 +525,9 @@ class StudentDashboardScreen extends StatelessWidget {
                     'Attendance Rate',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
+
                   SizedBox(height: 7),
+
                   Text(
                     'Your attendance performance based on recorded sessions.',
                     style: TextStyle(
@@ -328,6 +545,10 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
+  // ============================================================
+  // QUICK ACTIONS
+  // ============================================================
+
   Widget _buildQuickActions(BuildContext context, MassStudent student) {
     return Column(
       children: [
@@ -339,26 +560,33 @@ class StudentDashboardScreen extends StatelessWidget {
                 subtitle: 'Mark your presence',
                 icon: Icons.camera_alt_outlined,
                 color: AppTheme.primary,
-                onTap: () =>
-                    _openScreen(context, const StudentSelfieAttendanceScreen()),
+                onTap: () {
+                  _openScreen(context, const StudentSelfieAttendanceScreen());
+                },
               ),
             ),
+
             const SizedBox(width: 12),
+
             Expanded(
               child: _actionCard(
                 title: 'My Attendance',
                 subtitle: 'View attendance history',
                 icon: Icons.calendar_month_outlined,
                 color: AppTheme.present,
-                onTap: () => _openScreen(
-                  context,
-                  AttendanceRecordsScreen(studentId: student.studentId),
-                ),
+                onTap: () {
+                  _openScreen(
+                    context,
+                    AttendanceRecordsScreen(studentId: student.studentId),
+                  );
+                },
               ),
             ),
           ],
         ),
+
         const SizedBox(height: 12),
+
         Row(
           children: [
             Expanded(
@@ -367,17 +595,23 @@ class StudentDashboardScreen extends StatelessWidget {
                 subtitle: 'Submit a leave request',
                 icon: Icons.event_busy_outlined,
                 color: AppTheme.leave,
-                onTap: () => _openScreen(context, const LeaveRequestScreen()),
+                onTap: () {
+                  _openScreen(context, const LeaveRequestScreen());
+                },
               ),
             ),
+
             const SizedBox(width: 12),
+
             Expanded(
               child: _actionCard(
                 title: 'My Profile',
                 subtitle: 'View personal information',
                 icon: Icons.person_outline_rounded,
                 color: AppTheme.onDuty,
-                onTap: () => _openScreen(context, const StudentProfileScreen()),
+                onTap: () {
+                  _openScreen(context, const StudentProfileScreen());
+                },
               ),
             ),
           ],
@@ -385,6 +619,10 @@ class StudentDashboardScreen extends StatelessWidget {
       ],
     );
   }
+
+  // ============================================================
+  // ACTION CARD
+  // ============================================================
 
   Widget _actionCard({
     required String title,
@@ -401,6 +639,7 @@ class StudentDashboardScreen extends StatelessWidget {
         onTap: onTap,
         child: Container(
           width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 135),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
@@ -413,22 +652,31 @@ class StudentDashboardScreen extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
+                  color: color.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(icon, color: color, size: 22),
               ),
+
               const SizedBox(height: 12),
+
               Text(
                 title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
+                  color: AppTheme.primary,
                 ),
               ),
+
               const SizedBox(height: 5),
+
               Text(
                 subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.textSecondary,
                   fontSize: 10,
@@ -441,31 +689,50 @@ class StudentDashboardScreen extends StatelessWidget {
     );
   }
 
+  // ============================================================
+  // RECENT ATTENDANCE RECORD
+  // ============================================================
+
   Widget _buildAttendanceRecord(MassAttendanceRecord record) {
     return Card(
+      elevation: 1,
+      color: Colors.white,
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+
         leading: CircleAvatar(
-          backgroundColor: AppTheme.primary.withValues(alpha: 0.1),
+          backgroundColor: AppTheme.primary.withValues(alpha: 0.10),
           child: const Icon(
             Icons.calendar_today_outlined,
             color: AppTheme.primary,
             size: 19,
           ),
         ),
+
         title: Text(
           _formatDate(record.date),
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
         ),
-        subtitle: Text(record.time.isEmpty ? 'Attendance record' : record.time),
+
+        subtitle: Text(
+          record.time.isEmpty ? 'Attendance record' : record.time,
+          style: const TextStyle(fontSize: 11),
+        ),
+
         trailing: StatusChip(status: record.status),
       ),
     );
   }
 
+  // ============================================================
+  // STUDENT INFORMATION
+  // ============================================================
+
   Widget _buildStudentInformation(MassStudent student) {
     return Card(
+      elevation: 1,
+      color: Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -475,10 +742,15 @@ class StudentDashboardScreen extends StatelessWidget {
               title: 'Student Information',
               subtitle: 'Your basic academic details',
             ),
-            const SizedBox(height: 16),
+
+            const SizedBox(height: 18),
+
             _informationRow('Student ID', student.studentId),
+
             _informationRow('Class', student.className),
+
             _informationRow('Section', student.section),
+
             _informationRow('Roll Number', student.rollNumber),
           ],
         ),
@@ -488,7 +760,7 @@ class StudentDashboardScreen extends StatelessWidget {
 
   Widget _informationRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 13),
       child: Row(
         children: [
           Expanded(
@@ -500,14 +772,42 @@ class StudentDashboardScreen extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+
+          const SizedBox(width: 10),
+
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: AppTheme.primary,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
+
+  // ============================================================
+  // FOOTER
+  // ============================================================
+
+  Widget _buildFooter() {
+    return Center(
+      child: Text(
+        'MASS • Student Attendance Management System',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+      ),
+    );
+  }
+
+  // ============================================================
+  // DATE FORMAT
+  // ============================================================
 
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
@@ -517,4 +817,20 @@ class StudentDashboardScreen extends StatelessWidget {
   }
 }
 
-// ---------------------------- ends here ----------------------------
+// ============================================================
+// SUMMARY CARD MODEL
+// ============================================================
+
+class _SummaryItem {
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _SummaryItem({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+}

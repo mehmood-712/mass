@@ -1,15 +1,15 @@
-import 'demo_menu_screen.dart';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'admin_dashboard_screen.dart';
+import 'demo_menu_screen.dart';
+import 'admin/admin_dashboard_screen.dart';
+import 'teacher/teacher_dashboard_screen.dart';
+import 'student/student_dashboard_screen.dart';
+
 import '../features/auth/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
-import 'teacher_dashboard_screen.dart';
-import 'student_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   final String role;
@@ -38,12 +38,16 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
   }
 
   Future<void> _login() async {
+    if (_isLoading) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -60,6 +64,10 @@ class _LoginScreenState extends State<LoginScreen> {
             'password': _passwordController.text,
           },
         );
+
+        if (response.data is! Map) {
+          throw Exception('Invalid student login response.');
+        }
 
         final data = Map<String, dynamic>.from(response.data as Map);
 
@@ -107,6 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
         throw Exception('Authentication failed.');
       }
 
+      // VERIFY USER PROFILE
       final profile = await supabase
           .from('profiles')
           .select('full_name, role')
@@ -123,6 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (actualRole != expectedRole) {
         await supabase.auth.signOut();
+
         throw Exception('This account is not authorized as ${widget.role}.');
       }
 
@@ -130,13 +140,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
+      // UPDATE AUTH PROVIDER
       context.read<AuthProvider>().login(
         userId: user.id,
         userRole: actualRole!,
         userName: fullName,
       );
 
-      // ADMIN LOGIN
+      // ADMIN DASHBOARD
       if (actualRole == 'admin') {
         Navigator.pushAndRemoveUntil(
           context,
@@ -144,33 +155,43 @@ class _LoginScreenState extends State<LoginScreen> {
           (route) => false,
         );
       }
-      // TEACHER LOGIN
-      else {
+      // TEACHER DASHBOARD
+      else if (actualRole == 'teacher') {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()),
           (route) => false,
         );
+      } else {
+        await supabase.auth.signOut();
+
+        if (!mounted) return;
+
+        context.read<AuthProvider>().logout();
+
+        throw Exception('Unsupported account role.');
       }
     } on AuthException catch (error) {
-      if (mounted) _showMessage(error.message);
+      _showMessage(error.message);
     } on PostgrestException catch (error) {
-      if (mounted) {
-        _showMessage('Profile verification failed: ${error.message}');
-      }
+      _showMessage('Profile verification failed: ${error.message}');
     } on FunctionException catch (error) {
-      if (mounted) {
-        _showMessage('Student login failed: ${error.details}');
-      }
+      _showMessage('Student login failed: ${error.details}');
     } catch (error) {
-      if (mounted) {
-        _showMessage(error.toString().replaceFirst('Exception: ', ''));
-      }
+      _showMessage(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  void _goToWelcomeScreen() {
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const DemoMenuScreen()),
+      (route) => false,
+    );
   }
 
   @override
@@ -192,19 +213,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // BACK TO WELCOME SCREEN
                     Align(
                       alignment: Alignment.centerLeft,
                       child: IconButton(
-                        //onPressed: () => Navigator.pop(context),
-                        onPressed: () {
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const DemoMenuScreen(),
-                            ),
-                            (route) => false,
-                          );
-                        },
+                        onPressed: _goToWelcomeScreen,
                         icon: const Icon(
                           Icons.arrow_back_rounded,
                           color: Color(0xFF002366),
@@ -215,6 +228,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 12),
 
+                    // ROLE ICON
                     Center(
                       child: Container(
                         width: 76,
@@ -237,6 +251,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 16),
 
+                    // APP NAME
                     const Text(
                       'MASS',
                       textAlign: TextAlign.center,
@@ -259,6 +274,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 36),
 
+                    // LOGIN HEADING
                     SectionHeader(
                       title: '${widget.role} Login',
                       subtitle: 'Sign in to continue to your account',
@@ -266,6 +282,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 28),
 
+                    // IDENTITY LABEL
                     Text(
                       identityLabel,
                       style: Theme.of(context).textTheme.titleSmall
@@ -274,6 +291,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 8),
 
+                    // EMAIL OR STUDENT ID
                     TextFormField(
                       controller: _identityController,
                       keyboardType: isStudent
@@ -307,6 +325,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 20),
 
+                    // PASSWORD LABEL
                     Text(
                       'Password',
                       style: Theme.of(context).textTheme.titleSmall
@@ -315,6 +334,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 8),
 
+                    // PASSWORD FIELD
                     TextFormField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
@@ -351,6 +371,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 12),
 
+                    // FORGOT PASSWORD
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -366,6 +387,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 20),
 
+                    // LOGIN BUTTON
                     PrimaryButton(
                       label: 'Login as ${widget.role}',
                       icon: Icons.login_rounded,
@@ -375,6 +397,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 30),
 
+                    // FOOTER
                     const Text(
                       'SECURE ATTENDANCE SYSTEM',
                       textAlign: TextAlign.center,
@@ -399,104 +422,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Temporary screen until AdminDashboardScreen is implemented.
-class _AdminLoginSuccessScreen extends StatelessWidget {
-  const _AdminLoginSuccessScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.background,
-      appBar: AppBar(
-        title: const Text('MASS Admin'),
-        backgroundColor: AppTheme.primary,
-        foregroundColor: Colors.white,
-        automaticallyImplyLeading: false,
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.verified_user_rounded,
-                color: AppTheme.primary,
-                size: 65,
-              ),
-
-              const SizedBox(height: 18),
-
-              const Text(
-                'Admin Login Successful',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              const Text(
-                'Your Admin account is authenticated. '
-                'The Admin Dashboard will be added next.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppTheme.textSecondary),
-              ),
-
-              const SizedBox(height: 25),
-
-              ElevatedButton.icon(
-                // onPressed: () async {
-                //   await Supabase.instance.client.auth.signOut();
-
-                //   if (!context.mounted) return;
-
-                //   context.read<AuthProvider>().logout();
-
-                //   Navigator.pushNamedAndRemoveUntil(
-                //     context,
-                //     '/',
-                //     (route) => false,
-                //   );
-                // },
-                // ------------------------------------------------------------------
-                onPressed: () async {
-                  try {
-                    await Supabase.instance.client.auth.signOut();
-
-                    if (!context.mounted) return;
-
-                    context.read<AuthProvider>().logout();
-
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const LoginScreen(role: 'Admin'),
-                      ),
-                      (route) => false,
-                    );
-                  } catch (error) {
-                    if (!context.mounted) return;
-
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Logout failed: $error')),
-                    );
-                  }
-                },
-                // ------------------------------------------------------------------
-                icon: const Icon(Icons.logout),
-                label: const Text('Logout'),
-              ),
-            ],
           ),
         ),
       ),

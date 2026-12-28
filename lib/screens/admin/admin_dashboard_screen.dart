@@ -1,27 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import 'add_teacher_screen.dart';
-import 'mark_attendance_screen.dart';
 import 'add_student_screen.dart';
-import 'admin_manage_teachers_screen.dart';
 import 'admin_manage_classes_screen.dart';
 import 'admin_manage_allocations_screen.dart';
 import 'admin_approvals_screen.dart';
-import 'mark_attendance_screen.dart';
-import 'add_student_screen.dart';
-import '../widgets/app_drawer.dart';
-import '../data/mock_attendance_data.dart';
-import '../features/auth/auth_provider.dart';
-import '../features/student/student_provider.dart';
-import '../features/attendance/attendance_provider.dart';
-import '../features/attendance/leave_provider.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
-import 'mark_attendance_screen.dart';
-import 'attendance_records_screen.dart';
-import 'manage_students_screen.dart';
+
+import '../teacher/markAttendance/mark_attendance_screen_1.dart';
+
+import '../../widgets/app_drawer.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -40,6 +27,7 @@ class AdminDashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _background,
+      drawer: const AppDrawer(),
       appBar: AppBar(
         backgroundColor: _primary,
         foregroundColor: Colors.white,
@@ -51,14 +39,16 @@ class AdminDashboardScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            onPressed: () =>
-                _showMessage(context, 'Notifications coming soon.'),
+            onPressed: () {
+              _showMessage(context, 'Notifications coming soon.');
+            },
             icon: const Icon(Icons.notifications_outlined),
           ),
           IconButton(
             tooltip: 'Admin Profile',
-            onPressed: () =>
-                _showMessage(context, 'Admin Profile coming soon.'),
+            onPressed: () {
+              _showMessage(context, 'Admin Profile coming soon.');
+            },
             icon: const Icon(Icons.account_circle_outlined),
           ),
           const SizedBox(width: 8),
@@ -329,48 +319,39 @@ class AdminDashboardScreen extends StatelessWidget {
 
         return _QuickActionCard(
           action: action,
-
           onTap: () {
-            if (action.title == 'Add Student') {
+            Widget? destination;
+
+            switch (action.title) {
+              case 'Add Student':
+                destination = const AddStudentScreen();
+                break;
+
+              case 'Add Teacher':
+                destination = const AddTeacherScreen();
+                break;
+
+              case 'Create Class':
+                destination = const AdminManageClassesScreen();
+                break;
+
+              case 'Manage Allocations':
+                destination = const AdminManageAllocationsScreen();
+                break;
+
+              case 'Mark Attendance':
+                destination = const MarkAttendanceScreen();
+                break;
+
+              case 'Review Requests':
+                destination = const AdminApprovalsScreen();
+                break;
+            }
+
+            if (destination != null) {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const AddStudentScreen()),
-              );
-            } else if (action.title == 'Add Teacher') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AddTeacherScreen()),
-              );
-            } else if (action.title == 'Create Class') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const AdminManageClassesScreen(),
-                ),
-              );
-            } else if (action.title == 'Manage Allocations') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const AdminManageAllocationsScreen(),
-                ),
-              );
-            } else if (action.title == 'Mark Attendance') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MarkAttendanceScreen()),
-              );
-            } else if (action.title == 'Review Requests') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AdminApprovalsScreen()),
-              );
-            } else if (action.title == 'Create Class') {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const AdminManageClassesScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => destination!),
               );
             }
           },
@@ -436,10 +417,12 @@ class AdminDashboardScreen extends StatelessWidget {
         children: requests.map((request) {
           return _PendingRequestTile(
             request: request,
-            onApprove: () =>
-                _showMessage(context, 'Approval functionality coming soon.'),
-            onReject: () =>
-                _showMessage(context, 'Rejection functionality coming soon.'),
+            onApprove: () {
+              _showMessage(context, 'Approval functionality coming soon.');
+            },
+            onReject: () {
+              _showMessage(context, 'Rejection functionality coming soon.');
+            },
           );
         }).toList(),
       ),
@@ -485,8 +468,6 @@ class AdminDashboardScreen extends StatelessWidget {
   }
 }
 
-// Dashboard statistic model
-
 class _DashboardStat {
   final String title;
   final String value;
@@ -502,8 +483,6 @@ class _DashboardStat {
     required this.color,
   });
 }
-
-// Statistics card
 
 class _SummaryCard extends StatelessWidget {
   final _DashboardStat stat;
@@ -572,8 +551,6 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
-// Quick action model
-
 class _QuickAction {
   final String title;
   final IconData icon;
@@ -585,8 +562,6 @@ class _QuickAction {
     required this.color,
   });
 }
-
-// Quick action card
 
 class _QuickActionCard extends StatelessWidget {
   final _QuickAction action;
@@ -637,8 +612,6 @@ class _QuickActionCard extends StatelessWidget {
   }
 }
 
-// Dashboard section container
-
 class _DashboardSection extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -684,8 +657,6 @@ class _DashboardSection extends StatelessWidget {
   }
 }
 
-// Recent activity model
-
 class _ActivityItem {
   final String title;
   final String subtitle;
@@ -701,8 +672,6 @@ class _ActivityItem {
     required this.color,
   });
 }
-
-// Recent activity tile
 
 class _ActivityTile extends StatelessWidget {
   final _ActivityItem activity;
@@ -753,8 +722,6 @@ class _ActivityTile extends StatelessWidget {
   }
 }
 
-// Pending request model
-
 class _PendingRequest {
   final String name;
   final String requestType;
@@ -766,8 +733,6 @@ class _PendingRequest {
     required this.details,
   });
 }
-
-// Pending request tile
 
 class _PendingRequestTile extends StatelessWidget {
   final _PendingRequest request;

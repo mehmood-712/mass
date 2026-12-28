@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../data/mock_attendance_data.dart';
-import '../features/attendance/attendance_provider.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
+import '../../data/mock_attendance_data.dart';
+import '../../features/attendance/attendance_provider.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common_widgets.dart';
 
 class AttendanceRecordsScreen extends StatefulWidget {
   final String? studentId;
@@ -35,6 +35,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
   List<MassAttendanceRecord> _getFilteredRecords(
     List<MassAttendanceRecord> allRecords,
   ) {
+    final query = _searchQuery.toLowerCase().trim();
+
     return allRecords.where((record) {
       final matchesStudent =
           !_isStudentView || record.studentId == widget.studentId;
@@ -42,8 +44,6 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
       final matchesFilter =
           _selectedFilter == 'All' ||
           record.status.toLowerCase() == _selectedFilter.toLowerCase();
-
-      final query = _searchQuery.toLowerCase().trim();
 
       final matchesSearch =
           _isStudentView ||
@@ -61,19 +61,20 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
       return records.length;
     }
 
-    return records
-        .where((record) => record.status.toLowerCase() == status.toLowerCase())
-        .length;
+    return records.where((record) {
+      return record.status.toLowerCase() == status.toLowerCase();
+    }).length;
   }
 
   @override
   Widget build(BuildContext context) {
     final attendanceProvider = context.watch<AttendanceProvider>();
 
-    final allRecords = attendanceProvider.attendanceRecords
-        .where(
-          (record) => !_isStudentView || record.studentId == widget.studentId,
-        )
+    final List<MassAttendanceRecord> allRecords = attendanceProvider
+        .attendanceRecords
+        .where((record) {
+          return !_isStudentView || record.studentId == widget.studentId;
+        })
         .toList();
 
     final records = _getFilteredRecords(allRecords);
@@ -92,55 +93,61 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
         ],
       ),
       body: SafeArea(
-        child: Column(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
           children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  SectionHeader(
-                    title: _isStudentView
-                        ? 'My Attendance History'
-                        : 'Attendance History',
-                    subtitle: _isStudentView
-                        ? 'Review your attendance records'
-                        : 'Review student attendance records',
-                  ),
-                  const SizedBox(height: 20),
-                  _buildSummaryCard(allRecords),
-                  if (!_isStudentView) ...[
-                    const SizedBox(height: 20),
-                    _buildSearchField(),
-                  ],
-                  const SizedBox(height: 18),
-                  const SectionHeader(
-                    title: 'Filter Records',
-                    subtitle: 'Select a status to narrow results',
-                  ),
-                  const SizedBox(height: 12),
-                  _buildFilterList(allRecords),
-                  const SizedBox(height: 20),
-                  SectionHeader(
-                    title: 'Records',
-                    subtitle: '${records.length} records found',
-                    trailing: IconButton(
-                      tooltip: 'Clear filters',
-                      onPressed: _clearFilters,
-                      icon: const Icon(Icons.filter_alt_off_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (records.isEmpty)
-                    const EmptyState(
-                      title: 'No Records Found',
-                      message: 'No attendance records are available for this selection.',
-                      icon: Icons.search_off_rounded,
-                    )
-                  else
-                    ...records.map((record) => _buildRecordCard(record)),
-                ],
+            SectionHeader(
+              title: _isStudentView
+                  ? 'My Attendance History'
+                  : 'Attendance History',
+              subtitle: _isStudentView
+                  ? 'Review your attendance records'
+                  : 'Review student attendance records',
+            ),
+
+            const SizedBox(height: 20),
+
+            _buildSummaryCard(allRecords),
+
+            if (!_isStudentView) ...[
+              const SizedBox(height: 20),
+              _buildSearchField(),
+            ],
+
+            const SizedBox(height: 18),
+
+            const SectionHeader(
+              title: 'Filter Records',
+              subtitle: 'Select a status to narrow results',
+            ),
+
+            const SizedBox(height: 12),
+
+            _buildFilterList(allRecords),
+
+            const SizedBox(height: 20),
+
+            SectionHeader(
+              title: 'Records',
+              subtitle: '${records.length} records found',
+              trailing: IconButton(
+                tooltip: 'Clear filters',
+                onPressed: _clearFilters,
+                icon: const Icon(Icons.filter_alt_off_outlined),
               ),
             ),
+
+            const SizedBox(height: 12),
+
+            if (records.isEmpty)
+              const EmptyState(
+                title: 'No Records Found',
+                message:
+                    'No attendance records are available for this selection.',
+                icon: Icons.search_off_rounded,
+              )
+            else
+              ...records.map(_buildRecordCard),
           ],
         ),
       ),
@@ -163,7 +170,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
               'Record Summary',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
+
             const SizedBox(height: 16),
+
             Row(
               children: [
                 Expanded(
@@ -195,7 +204,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
+
         const SizedBox(height: 4),
+
         Text(
           label,
           style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
@@ -219,6 +230,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
             ? IconButton(
                 onPressed: () {
                   _searchController.clear();
+
                   setState(() {
                     _searchQuery = '';
                   });
@@ -285,7 +297,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                 ),
               ),
             ),
+
             const SizedBox(width: 12),
+
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -297,7 +311,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                       fontSize: 14,
                     ),
                   ),
+
                   const SizedBox(height: 5),
+
                   Text(
                     '${record.className} • Roll ${record.rollNumber}',
                     style: const TextStyle(
@@ -305,7 +321,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                       fontSize: 12,
                     ),
                   ),
+
                   const SizedBox(height: 5),
+
                   Row(
                     children: [
                       const Icon(
@@ -313,7 +331,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                         size: 12,
                         color: AppTheme.textSecondary,
                       ),
+
                       const SizedBox(width: 5),
+
                       Text(
                         formattedDate,
                         style: const TextStyle(
@@ -321,14 +341,18 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                           fontSize: 11,
                         ),
                       ),
+
                       if (record.time.isNotEmpty) ...[
                         const SizedBox(width: 10),
+
                         const Icon(
                           Icons.access_time_rounded,
                           size: 12,
                           color: AppTheme.textSecondary,
                         ),
+
                         const SizedBox(width: 4),
+
                         Text(
                           record.time,
                           style: const TextStyle(
@@ -342,7 +366,9 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                 ],
               ),
             ),
+
             const SizedBox(width: 8),
+
             StatusChip(status: record.status),
           ],
         ),

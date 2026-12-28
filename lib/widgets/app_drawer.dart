@@ -7,12 +7,6 @@ import '../theme/app_theme.dart';
 
 import '../screens/demo_menu_screen.dart';
 import '../screens/login_screen.dart';
-import '../screens/teacher_dashboard_screen.dart';
-import '../screens/mark_attendance_screen.dart';
-import '../screens/attendance_records_screen.dart';
-import '../screens/student_dashboard_screen.dart';
-import '../screens/leave_request_screen.dart';
-import '../screens/student_selfie_attendance_screen.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
@@ -25,7 +19,7 @@ class AppDrawer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(context, authProvider),
+          _buildHeader(authProvider),
 
           const Divider(),
 
@@ -36,7 +30,7 @@ class AppDrawer extends StatelessWidget {
                 _buildMenuItem(
                   context,
                   icon: Icons.home_rounded,
-                  title: 'Demo Menu',
+                  title: 'Welcome Screen',
                   screen: const DemoMenuScreen(),
                 ),
 
@@ -45,52 +39,6 @@ class AppDrawer extends StatelessWidget {
                   icon: Icons.login_rounded,
                   title: 'Login',
                   screen: LoginScreen(role: authProvider.userRole ?? 'Teacher'),
-                ),
-
-                const Divider(),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.dashboard_rounded,
-                  title: 'Teacher Dashboard',
-                  screen: const TeacherDashboardScreen(),
-                ),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.fact_check_rounded,
-                  title: 'Mark Attendance',
-                  screen: const MarkAttendanceScreen(),
-                ),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.calendar_month_rounded,
-                  title: 'Attendance Records',
-                  screen: const AttendanceRecordsScreen(),
-                ),
-
-                const Divider(),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.school_rounded,
-                  title: 'Student Dashboard',
-                  screen: const StudentDashboardScreen(),
-                ),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.event_note_rounded,
-                  title: 'Leave Request',
-                  screen: const LeaveRequestScreen(),
-                ),
-
-                _buildMenuItem(
-                  context,
-                  icon: Icons.camera_alt_rounded,
-                  title: 'Student Selfie Attendance',
-                  screen: const StudentSelfieAttendanceScreen(),
                 ),
               ],
             ),
@@ -104,7 +52,7 @@ class AppDrawer extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context, AuthProvider authProvider) {
+  Widget _buildHeader(AuthProvider authProvider) {
     return UserAccountsDrawerHeader(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -151,6 +99,7 @@ class AppDrawer extends StatelessWidget {
       ),
       onTap: () {
         Navigator.pop(context);
+
         Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
       },
     );
