@@ -5,7 +5,11 @@ import 'add_student_screen.dart';
 import 'admin_manage_classes_screen.dart';
 import 'admin_manage_allocations_screen.dart';
 import 'admin_approvals_screen.dart';
-
+import 'admin_profile_screen.dart';
+import 'admin_manage_courses_screen.dart';
+import 'admin_manage_students_screen.dart';
+import 'admin_manage_teachers_screen.dart';
+import 'admin_reports_screen.dart';
 import '../teacher/markAttendance/mark_attendance_screen_1.dart';
 
 import '../../widgets/app_drawer.dart';
@@ -47,7 +51,10 @@ class AdminDashboardScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Admin Profile',
             onPressed: () {
-              _showMessage(context, 'Admin Profile coming soon.');
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AdminProfileScreen()),
+              );
             },
             icon: const Icon(Icons.account_circle_outlined),
           ),
@@ -300,6 +307,28 @@ class AdminDashboardScreen extends StatelessWidget {
         icon: Icons.rate_review_outlined,
         color: _absent,
       ),
+
+      // New Quick Action Cards
+      _QuickAction(
+        title: 'Manage Courses',
+        icon: Icons.menu_book_rounded,
+        color: _info,
+      ),
+      _QuickAction(
+        title: 'Manage Students',
+        icon: Icons.groups_rounded,
+        color: _primary,
+      ),
+      _QuickAction(
+        title: 'Manage Teachers',
+        icon: Icons.supervisor_account_rounded,
+        color: _present,
+      ),
+      _QuickAction(
+        title: 'Generate Reports',
+        icon: Icons.assessment_rounded,
+        color: _leave,
+      ),
     ];
 
     final columns = isWide ? 3 : 2;
@@ -345,6 +374,22 @@ class AdminDashboardScreen extends StatelessWidget {
 
               case 'Review Requests':
                 destination = const AdminApprovalsScreen();
+                break;
+
+              case 'Manage Courses':
+                destination = const AdminManageCoursesScreen();
+                break;
+
+              case 'Manage Students':
+                destination = const AdminManageStudentsScreen();
+                break;
+
+              case 'Manage Teachers':
+                destination = const AdminManageTeachersScreen();
+                break;
+
+              case 'Generate Reports':
+                destination = const AdminReportsScreen();
                 break;
             }
 

@@ -1,19 +1,21 @@
-import 'package:flutter/material.dart';
+// import 'package:flutter/material.dart';
 
-import '../../widgets/common_widgets.dart'; // For reusable widgets
-import '../../theme/app_theme.dart'; // For consistent styling
+// import '../../widgets/common_widgets.dart';
+// import '../../theme/app_theme.dart';
 
-class AdminAttendanceScreen extends StatelessWidget {
-  const AdminAttendanceScreen({super.key});
+// class AdminPersonalAttendanceScreen extends StatelessWidget {
+//   const AdminPersonalAttendanceScreen({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Attendance Management'),
-        backgroundColor: AppTheme.primary,
-      ),
-      body: Center(child: const Text('Attendance Screen Coming Soon')),
-    );
-  }
-}
+//   @override
+//   Widget build(BuildContext context) {
+//     return Scaffold(
+//       appBar: AppBar(
+//         title: const Text('Admin Personal Attendance'),
+//         backgroundColor: AppTheme.primary,
+//       ),
+//       body: const Center(
+//         child: Text('Admin Attendance Screen Coming Soon'),
+//       ),
+//     );
+//   }
+// }
