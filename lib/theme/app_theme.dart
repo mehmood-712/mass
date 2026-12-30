@@ -100,21 +100,33 @@ class AppTheme {
             ),
           ),
 
-      // App bar
+      // ========================================
+      // APP BAR
+      // ========================================
       appBarTheme: const AppBarTheme(
-        backgroundColor: surface,
-        foregroundColor: textPrimary,
+        backgroundColor: imperialBlue,
+        foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
+
+        // Back button and leading icons
+        iconTheme: IconThemeData(color: Colors.white),
+
+        // Action icons
+        actionsIconTheme: IconThemeData(color: Colors.white),
+
+        // AppBar title
         titleTextStyle: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: textPrimary,
+          fontSize: 17,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
         ),
       ),
 
-      // Cards
+      // ========================================
+      // CARDS
+      // ========================================
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
@@ -126,7 +138,9 @@ class AppTheme {
         ),
       ),
 
-      // Input fields
+      // ========================================
+      // INPUT FIELDS
+      // ========================================
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,
@@ -158,7 +172,9 @@ class AppTheme {
         ),
       ),
 
-      // Primary buttons
+      // ========================================
+      // PRIMARY BUTTONS
+      // ========================================
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primary,
@@ -173,7 +189,9 @@ class AppTheme {
         ),
       ),
 
-      // Secondary buttons
+      // ========================================
+      // SECONDARY BUTTONS
+      // ========================================
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: primary,
@@ -187,7 +205,9 @@ class AppTheme {
         ),
       ),
 
-      // Text buttons
+      // ========================================
+      // TEXT BUTTONS
+      // ========================================
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: primary,
@@ -195,21 +215,27 @@ class AppTheme {
         ),
       ),
 
-      // Dividers
+      // ========================================
+      // DIVIDERS
+      // ========================================
       dividerTheme: const DividerThemeData(
         color: divider,
         thickness: 1,
         space: 1,
       ),
 
-      // Snackbars
+      // ========================================
+      // SNACKBARS
+      // ========================================
       snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: midnightRoyalBlue,
         contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
       ),
 
-      // Bottom navigation
+      // ========================================
+      // BOTTOM NAVIGATION
+      // ========================================
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: surface,
         selectedItemColor: primary,

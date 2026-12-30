@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
-import '../../features/auth/auth_provider.dart';
-import '../../features/student/student_provider.dart';
-import '../../theme/app_theme.dart';
+import '../../../features/auth/auth_provider.dart';
+import '../../../features/student/student_provider.dart';
+import '../../../theme/app_theme.dart';
 
 class StudentSelfieAttendanceScreen extends StatefulWidget {
   const StudentSelfieAttendanceScreen({super.key});

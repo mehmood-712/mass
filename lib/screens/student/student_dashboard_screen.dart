@@ -12,9 +12,15 @@ import '../../features/attendance/attendance_provider.dart';
 
 import '../../theme/app_theme.dart';
 
-import 'student_profile_screen.dart';
-import 'student_selfie_attendance_screen.dart';
+// Student screens
+import 'myProfile/student_profile_screen.dart';
+import 'myTimetable/student_my_timetable_screen.dart';
+import 'submitAttendance/student_selfie_attendance_screen.dart';
+import 'mySubjectsAre/student_my_subjects_screen.dart';
+import 'myAcademic/student_my_academic_performance_screen.dart';
+import 'notifications/student_notifications_screen.dart';
 
+// Existing screens
 import '../teacher/attendance_records_screen.dart';
 import '../leave_request_screen.dart';
 
@@ -30,15 +36,6 @@ class StudentDashboardScreen extends StatelessWidget {
 
   void _openScreen(BuildContext context, Widget screen) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-  }
-
-  void _showNotifications(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('No new notifications.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   // ============================================================
@@ -71,7 +68,9 @@ class StudentDashboardScreen extends StatelessWidget {
 
     for (final currentStudent in students) {
       final studentId = currentStudent.studentId.trim().toLowerCase();
+
       final rollNumber = currentStudent.rollNumber.trim().toLowerCase();
+
       final studentName = currentStudent.name.trim().toLowerCase();
 
       final matchesIdentity =
@@ -145,7 +144,9 @@ class StudentDashboardScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            onPressed: () => _showNotifications(context),
+            onPressed: () {
+              _openScreen(context, const StudentNotificationsScreen());
+            },
             icon: const Icon(Icons.notifications_outlined),
           ),
           const SizedBox(width: 8),
@@ -188,7 +189,7 @@ class StudentDashboardScreen extends StatelessWidget {
               // Quick actions
               const SectionHeader(
                 title: 'Quick Actions',
-                subtitle: 'Manage your attendance activities',
+                subtitle: 'Access your student services',
               ),
 
               const SizedBox(height: 14),
@@ -422,14 +423,15 @@ class StudentDashboardScreen extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final spacing = 10.0;
+        const spacing = 10.0;
+
         final itemWidth = (constraints.maxWidth - (spacing * 2)) / 3;
 
         return Row(
           children: [
             for (int i = 0; i < items.length; i++) ...[
               SizedBox(width: itemWidth, child: _buildSummaryCard(items[i])),
-              if (i != items.length - 1) SizedBox(width: spacing),
+              if (i != items.length - 1) const SizedBox(width: spacing),
             ],
           ],
         );
@@ -547,11 +549,18 @@ class StudentDashboardScreen extends StatelessWidget {
 
   // ============================================================
   // QUICK ACTIONS
+  // EXACT ORDER: 1 TO 8
   // ============================================================
 
   Widget _buildQuickActions(BuildContext context, MassStudent student) {
     return Column(
       children: [
+        // ------------------------------------------------------
+        // ROW 1
+        // 1. Submit Attendance
+        // 2. My Attendance
+        // ------------------------------------------------------
+
         Row(
           children: [
             Expanded(
@@ -587,6 +596,11 @@ class StudentDashboardScreen extends StatelessWidget {
 
         const SizedBox(height: 12),
 
+        // ------------------------------------------------------
+        // ROW 2
+        // 3. Apply for Leave
+        // 4. My Profile
+        // ------------------------------------------------------
         Row(
           children: [
             Expanded(
@@ -611,6 +625,83 @@ class StudentDashboardScreen extends StatelessWidget {
                 color: AppTheme.onDuty,
                 onTap: () {
                   _openScreen(context, const StudentProfileScreen());
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // ------------------------------------------------------
+        // ROW 3
+        // 5. My Timetable
+        // 6. My Subjects
+        // ------------------------------------------------------
+        Row(
+          children: [
+            Expanded(
+              child: _actionCard(
+                title: 'My Timetable',
+                subtitle: 'View your class schedule',
+                icon: Icons.calendar_view_week_outlined,
+                color: const Color(0xFF356CCB),
+                onTap: () {
+                  _openScreen(context, const StudentMyTimetableScreen());
+                },
+              ),
+            ),
+
+            const SizedBox(width: 12),
+
+            Expanded(
+              child: _actionCard(
+                title: 'My Subjects',
+                subtitle: 'View enrolled subjects',
+                icon: Icons.menu_book_outlined,
+                color: const Color(0xFF8A5BC2),
+                onTap: () {
+                  _openScreen(context, const StudentMySubjectsScreen());
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // ------------------------------------------------------
+        // ROW 4
+        // 7. My Academic Performance
+        // 8. Notifications
+        // ------------------------------------------------------
+        Row(
+          children: [
+            Expanded(
+              child: _actionCard(
+                title: 'My Academic Performance',
+                subtitle: 'View your academic progress',
+                icon: Icons.analytics_outlined,
+                color: const Color(0xFF24966D),
+                onTap: () {
+                  _openScreen(
+                    context,
+                    const StudentMyAcademicPerformanceScreen(),
+                  );
+                },
+              ),
+            ),
+
+            const SizedBox(width: 12),
+
+            Expanded(
+              child: _actionCard(
+                title: 'Notifications',
+                subtitle: 'View updates and alerts',
+                icon: Icons.notifications_active_outlined,
+                color: const Color(0xFFD18A36),
+                onTap: () {
+                  _openScreen(context, const StudentNotificationsScreen());
                 },
               ),
             ),
